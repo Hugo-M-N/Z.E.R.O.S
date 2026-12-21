@@ -741,9 +741,24 @@ int zeros_touch(zeros_mount_t *mnt, const char *path) {
     return flush_metadata(mnt);
 }
 
+/*
+ * zeros_write_file — escribe/reescribe un archivo (copy-on-write, v2.1)
+ *
+ * Estrategia en dos fases para no corromper nada si algo falla:
+ *
+ *   FASE 1: los datos nuevos se escriben en bloques FRESCOS, construyendo
+ *           la lista de extents nueva en memoria (7 directos + indirecto).
+ *           El archivo viejo no se toca todavía.
+ *   FASE 2 (commit): solo si TODO se escribió bien se liberan los extents
+ *           viejos y se instala la lista nueva en el inodo. La escritura del
+ *           inodo es el punto atómico: el disco queda coherente antes y
+ *           después de ella (los bitmaps en memoria se van con el flush).
+ *
+ * Si algo falla en la fase 1, se liberan los bloques nuevos y el archivo
+ * conserva su contenido anterior intacto (rollback).
+ */
 int zeros_write_file(zeros_mount_t *mnt, const char *path,
                      const void *data, uint32_t len) {
-    /* Creamos el archivo si no existe, lo sobreescribimos si existe */
     uint32_t ino = resolve_path(mnt, path);
     zeros_inode inode;
 
@@ -758,61 +773,98 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
         fprintf(stderr, "zeros: write: '%s': es un directorio\n", path); return -1;
     }
 
-    /* Liberamos bloques anteriores si los había */
-    free_all_extents(mnt, &inode);
+    /* ── FASE 1: datos nuevos en bloques frescos ── */
+    zeros_extent new_direct[ZEROS_MAX_DIRECT_EXTENTS];
+    uint32_t ndirect = 0;
+    zeros_extent new_indirect[ZEROS_INDIRECT_EXTENTS];
+    uint32_t nindirect = 0;
+    uint32_t indirect_blk = 0;   /* 0 = aún sin bloque indirecto */
 
-    /* Escribimos los datos bloque a bloque */
     const uint8_t *src = (const uint8_t *)data;
     uint32_t written = 0;
     uint8_t buf[ZEROS_BLOCK_SIZE];
 
     while (written < len) {
-        uint32_t cur_total = total_extents(&inode);
-        if (cur_total >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
-            fprintf(stderr, "zeros: write: archivo demasiado grande\n"); return -1;
+        if (ndirect + nindirect >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
+            fprintf(stderr, "zeros: write: archivo demasiado grande\n");
+            goto rollback;
         }
         uint32_t blk = alloc_block(mnt);
-        if (blk == UINT32_MAX) { fprintf(stderr, "zeros: write: disco lleno\n"); return -1; }
+        if (blk == UINT32_MAX) { fprintf(stderr, "zeros: write: disco lleno\n"); goto rollback; }
 
         uint32_t chunk = len - written;
         if (chunk > ZEROS_BLOCK_SIZE) chunk = ZEROS_BLOCK_SIZE;
 
         memset(buf, 0, sizeof(buf));
         memcpy(buf, src + written, chunk);
-        if (write_block(mnt->fd, blk, buf) < 0) return -1;
-
-        /* Intentamos extender el extent anterior si el bloque es contiguo */
-        if (cur_total > 0) {
-            zeros_extent prev = get_extent(mnt, &inode, cur_total - 1);
-            if (prev.start_block + prev.length == blk) {
-                /* Extender el último extent */
-                if (cur_total - 1 < ZEROS_MAX_DIRECT_EXTENTS) {
-                    inode.extents[cur_total - 1].length++;
-                } else {
-                    /* Extent indirecto: leer, modificar, escribir */
-                    uint32_t indirect_blk = inode.extents[ZEROS_INDIRECT_SLOT].start_block;
-                    zeros_extent indirect_extents[ZEROS_INDIRECT_EXTENTS];
-                    read_block(mnt->fd, indirect_blk, indirect_extents);
-                    uint32_t idx = cur_total - 1 - ZEROS_MAX_DIRECT_EXTENTS;
-                    indirect_extents[idx].length++;
-                    write_block(mnt->fd, indirect_blk, indirect_extents);
-                }
-                written += chunk;
-                inode.size += chunk;
-                continue;
-            }
+        if (write_block(mnt->fd, blk, buf) < 0) {
+            free_block(mnt, blk); goto rollback;
         }
-        if (add_extent(mnt, &inode, blk, 1) < 0) {
-            free_block(mnt, blk);
-            fprintf(stderr, "zeros: write: no se puede añadir extent\n"); return -1;
+
+        /* ¿El bloque es contiguo al último extent? → extenderlo en vez de añadir */
+        zeros_extent *last = NULL;
+        if (nindirect > 0)      last = &new_indirect[nindirect - 1];
+        else if (ndirect > 0)   last = &new_direct[ndirect - 1];
+
+        if (last != NULL && last->start_block + last->length == blk) {
+            last->length++;
+        } else if (ndirect < ZEROS_MAX_DIRECT_EXTENTS) {
+            new_direct[ndirect].start_block = blk;
+            new_direct[ndirect].length      = 1;
+            ndirect++;
+        } else {
+            /* Directos llenos: lista indirecta */
+            if (nindirect == 0) {
+                indirect_blk = alloc_block(mnt);
+                if (indirect_blk == UINT32_MAX) { free_block(mnt, blk); goto rollback; }
+                memset(new_indirect, 0, sizeof(new_indirect));
+            }
+            new_indirect[nindirect].start_block = blk;
+            new_indirect[nindirect].length      = 1;
+            nindirect++;
         }
         written += chunk;
-        inode.size += chunk;
     }
 
+    /* Persistir el bloque indirecto ANTES del commit: si falla aquí,
+     * el rollback deja el archivo viejo intacto. */
+    if (nindirect > 0 &&
+        write_block(mnt->fd, indirect_blk, new_indirect) < 0)
+        goto rollback;
+
+    /* ── FASE 2: COMMIT ── */
+    free_all_extents(mnt, &inode);   /* libera lo viejo (solo bitmaps en memoria) */
+
+    memset(inode.extents, 0, sizeof(inode.extents));
+    memcpy(inode.extents, new_direct, ndirect * sizeof(zeros_extent));
+    if (nindirect > 0) {
+        inode.extents[ZEROS_INDIRECT_SLOT].start_block = indirect_blk;
+        inode.extents[ZEROS_INDIRECT_SLOT].length      = 1;
+        inode.extent_count   = ZEROS_MAX_DIRECT_EXTENTS + 1;  /* marca: indirecto activo */
+        inode.indirect_count = nindirect;
+    } else {
+        inode.extent_count   = ndirect;
+        inode.indirect_count = 0;
+    }
+    inode.size         = len;
     inode.mtime = inode.atime = (int64_t)time(NULL);
+
     if (write_inode(mnt, ino, &inode) < 0) return -1;
     return flush_metadata(mnt);
+
+rollback:
+    /* Liberar solo los bloques NUEVOS reservados; el archivo viejo queda
+     * intacto en disco y el inodo ni se ha tocado. */
+    for (uint32_t i = 0; i < ndirect; i++)
+        for (uint32_t b = 0; b < new_direct[i].length; b++)
+            free_block(mnt, new_direct[i].start_block + b);
+    if (nindirect > 0) {
+        for (uint32_t i = 0; i < nindirect; i++)
+            free_block(mnt, new_indirect[i].start_block);
+        if (indirect_blk != 0)
+            free_block(mnt, indirect_blk);
+    }
+    return -1;
 }
 
 int zeros_rm(zeros_mount_t *mnt, const char *path) {
