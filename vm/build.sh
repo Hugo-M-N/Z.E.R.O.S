@@ -51,7 +51,7 @@ for src in "$KARCH/console.c" "$KARCH/gdt.c" "$KARCH/idt.c" \
            "$KARCH/pci.c"     "$KARCH/ahci.c" "$KARCH/disk.c" \
            "$KARCH/keyboard.c" "$KARCH/input.c" "$KARCH/arch.c" \
            "$KROOT/pmm.c"     "$KROOT/heap.c" "$KROOT/scheduler.c" \
-           "$KROOT/kstring.c" "$KROOT/kzeros.c" "$KROOT/kshell.c" "$KROOT/kernel.c"; do
+           "$KROOT/kstring.c" "$KROOT/kzeros.c" "$KROOT/keditor.c" "$KROOT/kshell.c" "$KROOT/kernel.c"; do
     base=$(basename "$src" .c)
     gcc $KCFLAGS -I"$KROOT" -I"$KARCH" -I"$PROJECT/fs" -c "$src" -o "$BUILD_DIR/k_${base}.o"
 done
@@ -78,6 +78,7 @@ ld -m elf_i386 -T "$KARCH/kernel.ld" \
     "$BUILD_DIR/k_scheduler.o" \
     "$BUILD_DIR/k_kstring.o" \
     "$BUILD_DIR/k_kzeros.o" \
+    "$BUILD_DIR/k_keditor.o" \
     "$BUILD_DIR/k_kshell.o" \
     "$BUILD_DIR/k_kernel.o"
 echo "    kernel: $(du -sh "$BUILD_DIR/zkernel.elf" | cut -f1)"

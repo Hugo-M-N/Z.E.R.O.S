@@ -1,5 +1,10 @@
 BUILD
 shell/shell.c
+shell/shell.h
+shell/shell_core.c
+shell/shell_builtins.c
+shell/shell_fuse.c
+shell/shell_readline.c
 shell/editor.c
 shell/editor.h
 fs/zeros_fs.h
@@ -15,5 +20,7 @@ fs/zeros_update.c
 fs/zeros_upgrade.c
 fs/zeros_shell_update.c
 fs/zeros_fuse.c
+ai/ipc.h
+ai/ipc.c
 vm/init.c
 vm/build.sh

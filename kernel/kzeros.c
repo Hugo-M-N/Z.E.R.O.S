@@ -523,8 +523,102 @@ int kzeros_rm(kzeros_mount_t *mnt, const char *path) {
     return flush_metadata(mnt);
 }
 
+char *kzeros_read_file(kzeros_mount_t *mnt, const char *path, unsigned int *out_len) {
+    unsigned int ino = resolve_path(mnt, path);
+    if (ino == (unsigned int)-1) return (void*)0;
+    zeros_inode inode;
+    if (read_inode(mnt, ino, &inode) < 0) return (void*)0;
+    if (ZEROS_IS_DIR(inode.mode)) return (void*)0;
+
+    char *data = (char *)kmalloc(inode.size + 1);
+    if (!data) return (void*)0;
+
+    unsigned int offset = 0, remaining = inode.size;
+    unsigned char blk[ZEROS_BLOCK_SIZE];
+
+    for (unsigned int e = 0; e < inode.extent_count && e < ZEROS_MAX_EXTENTS; e++) {
+        for (unsigned int b = 0; b < inode.extents[e].length && remaining > 0; b++) {
+            if (read_block(inode.extents[e].start_block + b, blk) < 0) {
+                kfree(data); return (void*)0;
+            }
+            unsigned int chunk = remaining < ZEROS_BLOCK_SIZE ? remaining : ZEROS_BLOCK_SIZE;
+            memcpy(data + offset, blk, chunk);
+            offset += chunk; remaining -= chunk;
+        }
+    }
+    data[offset] = '\0';
+    if (out_len) *out_len = offset;
+    return data;
+}
+
 int kzeros_getattr(kzeros_mount_t *mnt, const char *path, zeros_inode *out) {
     unsigned int ino = resolve_path(mnt, path);
     if (ino == (unsigned int)-1) return -1;
     return read_inode(mnt, ino, out);
+}
+
+int kzeros_path_complete(kzeros_mount_t *mnt, const char *text,
+                          char results[][ZEROS_NAME_MAX + 2], int max_results) {
+    char         prefix[ZEROS_NAME_MAX + 1];
+    char         dir_text[1024];
+    unsigned int dir_ino;
+    zeros_inode  dir_inode;
+
+    const char *last_slash = k_strrchr(text, '/');
+    if (!last_slash) {
+        k_strncpy(prefix, text, ZEROS_NAME_MAX);
+        prefix[ZEROS_NAME_MAX] = '\0';
+        dir_ino = mnt->cwd_ino;
+        dir_text[0] = '\0';
+    } else if (last_slash == text) {
+        k_strncpy(prefix, last_slash + 1, ZEROS_NAME_MAX);
+        prefix[ZEROS_NAME_MAX] = '\0';
+        dir_ino = ZEROS_ROOT_INODE;
+        dir_text[0] = '/'; dir_text[1] = '\0';
+    } else {
+        k_strncpy(prefix, last_slash + 1, ZEROS_NAME_MAX);
+        prefix[ZEROS_NAME_MAX] = '\0';
+        unsigned int dlen = (unsigned int)(last_slash - text + 1);
+        k_strncpy(dir_text, text, dlen);
+        dir_text[dlen] = '\0';
+        char dir_path[1024];
+        unsigned int dp = (unsigned int)(last_slash - text);
+        k_strncpy(dir_path, text, dp);
+        dir_path[dp] = '\0';
+        dir_ino = resolve_path(mnt, dir_path);
+    }
+
+    if (dir_ino == (unsigned int)-1) return 0;
+    if (read_inode(mnt, dir_ino, &dir_inode) < 0) return 0;
+    if (!ZEROS_IS_DIR(dir_inode.mode)) return 0;
+
+    unsigned int prefix_len = k_strlen(prefix);
+    int count = 0;
+    unsigned char blk_buf[ZEROS_BLOCK_SIZE];
+
+    for (unsigned int e = 0; e < dir_inode.extent_count && e < ZEROS_MAX_EXTENTS; e++) {
+        for (unsigned int b = 0; b < dir_inode.extents[e].length && count < max_results; b++) {
+            if (read_block(dir_inode.extents[e].start_block + b, blk_buf) < 0) continue;
+            zeros_dirent *entries = (zeros_dirent *)blk_buf;
+            for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK && count < max_results; i++) {
+                if (entries[i].inode == ZEROS_DIRENT_FREE) continue;
+                if (k_strcmp(entries[i].name, ".") == 0 ||
+                    k_strcmp(entries[i].name, "..") == 0) continue;
+                if (k_strncmp(entries[i].name, prefix, prefix_len) != 0) continue;
+
+                char *res = results[count];
+                unsigned int pos = 0;
+                unsigned int dtl = k_strlen(dir_text);
+                k_strncpy(res, dir_text, dtl);
+                pos += dtl;
+                unsigned int nml = k_strlen(entries[i].name);
+                k_strncpy(res + pos, entries[i].name, nml);
+                pos += nml;
+                if (entries[i].type == ZEROS_FT_DIR) res[pos++] = '/';
+                res[pos] = '\0';
+                count++;
+            }
+        }
+    }
+    return count;
 }

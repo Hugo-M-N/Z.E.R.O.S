@@ -219,6 +219,20 @@ int main(void) {
                                 "/bin/upgrade",                 "/bin/upgrade",
                                 "/bin/zeros_shell_update",      "/bin/zeros_shell_update",
                                 "/bin/zeros_fuse",              "/bin/zeros_fuse",
+                                /* built-ins del kernel shell (stubs para Tab autocomplete) */
+                                "/bin/help",      "-",
+                                "/bin/history",   "-",
+                                "/bin/clear",     "-",
+                                "/bin/cd",        "-",
+                                "/bin/ls",        "-",
+                                "/bin/mkdir",     "-",
+                                "/bin/touch",     "-",
+                                "/bin/cat",       "-",
+                                "/bin/write",     "-",
+                                "/bin/rm",        "-",
+                                "/bin/stat",      "-",
+                                "/bin/edit",      "-",
+                                "/bin/shutdown",  "-",
                                 NULL
                             };
                             char *pop_envp[] = { NULL };
@@ -312,11 +326,7 @@ int main(void) {
         pid_t pid = fork();
 
         if (pid == 0) {
-            /* Crear nueva sesión: este proceso se convierte en líder de sesión.
-             * Sin setsid(), el kernel no sabe a quién enviar SIGINT al pulsar
-             * Ctrl+C — el carácter se echa en pantalla pero la señal no llega.
-             * Con setsid() + TIOCSCTTY, /dev/tty0 queda como terminal de
-             * control de la sesión y el driver TTY puede enviar señales. */
+            /* Crear nueva sesión */
             setsid();
             int tty_fd = open("/dev/tty0", O_RDWR);
             if (tty_fd >= 0) {
@@ -326,12 +336,12 @@ int main(void) {
                 dup2(tty_fd, STDERR_FILENO);
                 if (tty_fd > STDERR_FILENO) close(tty_fd);
             }
-            /* Proceso hijo: lanzar la shell */
+            /* Proceso hijo: lanzar la shell (TUI mode) */
             if (disk_arg[0]) {
-                char *argv[] = { "/bin/zeros", disk_arg, NULL };
+                char *argv[] = { "/bin/zeros", disk_arg, "--tui", NULL };
                 execve("/bin/zeros", argv, envp);
             } else {
-                char *argv[] = { "/bin/zeros", NULL };
+                char *argv[] = { "/bin/zeros", "--tui", NULL };
                 execve("/bin/zeros", argv, envp);
             }
             perror("init: no se pudo lanzar /bin/zeros");

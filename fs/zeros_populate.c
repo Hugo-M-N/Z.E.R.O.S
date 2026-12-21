@@ -106,14 +106,20 @@ int main(int argc, char *argv[]) {
         const char *zeros_dest = argv[i];
         const char *linux_src  = argv[i + 1];
 
+        mkdirs_p(mnt, zeros_dest);
+
+        /* "-" como origen: crear archivo vacío sin contenido */
+        if (strcmp(linux_src, "-") == 0) {
+            zeros_touch(mnt, zeros_dest);
+            printf("  [OK] %s (vacío)\n", zeros_dest);
+            ok++;
+            continue;
+        }
+
         uint32_t len;
         uint8_t *buf = read_linux_file(linux_src, &len);
         if (!buf) { fail++; continue; }
 
-        /* Asegurar que los directorios padre existen */
-        mkdirs_p(mnt, zeros_dest);
-
-        /* Crear el archivo y escribir contenido */
         zeros_touch(mnt, zeros_dest);
         if (zeros_write_file(mnt, zeros_dest, buf, len) == 0) {
             printf("  [OK] %s\n", zeros_dest);

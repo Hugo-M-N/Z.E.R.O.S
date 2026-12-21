@@ -119,6 +119,136 @@ static void free_block(zeros_mount_t *mnt, uint32_t blk) {
 }
 
 /* ══════════════════════════════════════════════════════════
+ * Helpers internos — Extents indirectos
+ *
+ * El inodo tiene 7 extents directos (slots 0..6) y un puntero
+ * indirecto en el slot 7. El puntero indirecto apunta a un bloque
+ * de datos que contiene ZEROS_INDIRECT_EXTENTS (128) extents más.
+ *
+ * extent_count:
+ *   0..7  = solo extents directos (el slot 7 es directo)
+ *   9     = indirecto activo (7 directos + indirect_count indirectos)
+ *
+ * Para iterar todos los extents de un inodo, usar
+ * iterate_extents() con el callback.
+ * ══════════════════════════════════════════════════════════ */
+
+static int has_indirect(const zeros_inode *inode) {
+    return inode->extent_count > ZEROS_MAX_DIRECT_EXTENTS;
+}
+
+/* Devuelve el total de extents (directos + indirectos) */
+static uint32_t total_extents(const zeros_inode *inode) {
+    if (!has_indirect(inode))
+        return inode->extent_count;
+    return ZEROS_MAX_DIRECT_EXTENTS + inode->indirect_count;
+}
+
+/* Obtiene un extent por índice lógico (0 = primer directo, etc.) */
+static zeros_extent get_extent(zeros_mount_t *mnt, const zeros_inode *inode, uint32_t idx) {
+    zeros_extent empty = {0, 0};
+    if (idx < ZEROS_MAX_DIRECT_EXTENTS) {
+        if (idx < inode->extent_count && !has_indirect(inode))
+            return inode->extents[idx];
+        if (idx < ZEROS_MAX_DIRECT_EXTENTS && has_indirect(inode))
+            return inode->extents[idx];
+        return empty;
+    }
+    /* Extent indirecto: leer del bloque indirecto */
+    if (!has_indirect(inode) || idx >= total_extents(inode))
+        return empty;
+    uint32_t indirect_idx = idx - ZEROS_MAX_DIRECT_EXTENTS;
+    uint32_t indirect_blk = inode->extents[ZEROS_INDIRECT_SLOT].start_block;
+    zeros_extent indirect_extents[ZEROS_INDIRECT_EXTENTS];
+    if (read_block(mnt->fd, indirect_blk, indirect_extents) < 0)
+        return empty;
+    return indirect_extents[indirect_idx];
+}
+
+/* Callback para iterate_extents */
+typedef int (*extent_visitor)(zeros_mount_t *mnt, uint32_t blk, void *ctx);
+
+/* Itera todos los bloques de datos del inodo (directos + indirectos) */
+__attribute__((unused))
+static int iterate_extents(zeros_mount_t *mnt, const zeros_inode *inode,
+                           extent_visitor visit, void *ctx) {
+    uint32_t total = total_extents(inode);
+
+    for (uint32_t idx = 0; idx < total; idx++) {
+        zeros_extent ext = get_extent(mnt, inode, idx);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            int rc = visit(mnt, ext.start_block + b, ctx);
+            if (rc != 0) return rc;
+        }
+    }
+    return 0;
+}
+
+/* Libera todos los bloques de datos + el bloque indirecto si existe */
+static void free_all_extents(zeros_mount_t *mnt, zeros_inode *inode) {
+    uint32_t total = total_extents(inode);
+    for (uint32_t idx = 0; idx < total; idx++) {
+        zeros_extent ext = get_extent(mnt, inode, idx);
+        for (uint32_t b = 0; b < ext.length; b++)
+            free_block(mnt, ext.start_block + b);
+    }
+    /* Liberar el bloque indirecto si existía */
+    if (has_indirect(inode)) {
+        free_block(mnt, inode->extents[ZEROS_INDIRECT_SLOT].start_block);
+        inode->extents[ZEROS_INDIRECT_SLOT].start_block = 0;
+        inode->extents[ZEROS_INDIRECT_SLOT].length = 0;
+    }
+    inode->extent_count = 0;
+    inode->indirect_count = 0;
+    inode->size = 0;
+}
+
+/* Añade un extent al inodo. Si los directos están llenos, usa indirecto.
+ * Devuelve 0 si OK, -1 si no cabe. */
+static int add_extent(zeros_mount_t *mnt, zeros_inode *inode,
+                      uint32_t start_block, uint32_t length) {
+    if (inode->extent_count < ZEROS_MAX_DIRECT_EXTENTS) {
+        /* Extent directo */
+        inode->extents[inode->extent_count].start_block = start_block;
+        inode->extents[inode->extent_count].length = length;
+        inode->extent_count++;
+        return 0;
+    }
+
+    /* Directos llenos: usar el puntero indirecto */
+    if (!has_indirect(inode)) {
+        /* Primer uso del indirecto: allocar bloque para los extents */
+        uint32_t indirect_blk = alloc_block(mnt);
+        if (indirect_blk == UINT32_MAX) return -1;
+        inode->extents[ZEROS_INDIRECT_SLOT].start_block = indirect_blk;
+        inode->extents[ZEROS_INDIRECT_SLOT].length = 1;
+        inode->extent_count = ZEROS_MAX_DIRECT_EXTENTS + 1;  /* marca: indirecto activo */
+        inode->indirect_count = 0;
+    }
+
+    if (inode->indirect_count >= ZEROS_INDIRECT_EXTENTS) return -1;
+
+    /* Leer, modificar, escribir el bloque indirecto */
+    zeros_extent indirect_extents[ZEROS_INDIRECT_EXTENTS];
+    uint32_t indirect_blk = inode->extents[ZEROS_INDIRECT_SLOT].start_block;
+    memset(indirect_extents, 0, sizeof(indirect_extents));
+    read_block(mnt->fd, indirect_blk, indirect_extents);
+
+    indirect_extents[inode->indirect_count].start_block = start_block;
+    indirect_extents[inode->indirect_count].length = length;
+    inode->indirect_count++;
+
+    write_block(mnt->fd, indirect_blk, indirect_extents);
+    return 0;
+}
+
+/* Guarda el inodo con el conteo correcto de extents */
+__attribute__((unused))
+static int save_inode_extents(zeros_mount_t *mnt, uint32_t ino, zeros_inode *inode) {
+    return write_inode(mnt, ino, inode);
+}
+
+/* ══════════════════════════════════════════════════════════
  * Helpers internos — Directorio
  * ══════════════════════════════════════════════════════════ */
 
@@ -128,9 +258,11 @@ static uint32_t dir_lookup(zeros_mount_t *mnt, uint32_t dir_ino, const char *nam
     if (read_inode(mnt, dir_ino, &dir) < 0) return UINT32_MAX;
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            if (read_block(mnt->fd, dir.extents[e].start_block + b, buf) < 0)
+    uint32_t total = total_extents(&dir);
+    for (uint32_t e = 0; e < total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, buf) < 0)
                 return UINT32_MAX;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {
@@ -151,9 +283,11 @@ static int dir_add_entry(zeros_mount_t *mnt, uint32_t dir_ino,
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
 
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            uint32_t blk = dir.extents[e].start_block + b;
+    uint32_t dir_total = total_extents(&dir);
+    for (uint32_t e = 0; e < dir_total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            uint32_t blk = ext.start_block + b;
             if (read_block(mnt->fd, blk, buf) < 0) return -1;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {
@@ -171,7 +305,7 @@ static int dir_add_entry(zeros_mount_t *mnt, uint32_t dir_ino,
     }
 
     /* Sin hueco: nuevo bloque */
-    if (dir.extent_count >= ZEROS_MAX_EXTENTS) {
+    if (dir_total >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
         fprintf(stderr, "zeros_mount: directorio lleno\n"); return -1;
     }
     uint32_t new_blk = alloc_block(mnt);
@@ -186,9 +320,10 @@ static int dir_add_entry(zeros_mount_t *mnt, uint32_t dir_ino,
     entries[0].name[ZEROS_NAME_MAX] = '\0';
     if (write_block(mnt->fd, new_blk, buf) < 0) return -1;
 
-    dir.extents[dir.extent_count].start_block = new_blk;
-    dir.extents[dir.extent_count].length      = 1;
-    dir.extent_count++;
+    if (add_extent(mnt, &dir, new_blk, 1) < 0) {
+        free_block(mnt, new_blk);
+        fprintf(stderr, "zeros_mount: no se puede añadir extent\n"); return -1;
+    }
     dir.size  += sizeof(zeros_dirent);
     dir.mtime  = (int64_t)time(NULL);
     return write_inode(mnt, dir_ino, &dir);
@@ -200,9 +335,11 @@ static int dir_remove_entry(zeros_mount_t *mnt, uint32_t dir_ino, const char *na
     if (read_inode(mnt, dir_ino, &dir) < 0) return -1;
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            uint32_t blk = dir.extents[e].start_block + b;
+    uint32_t dir_total = total_extents(&dir);
+    for (uint32_t e = 0; e < dir_total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            uint32_t blk = ext.start_block + b;
             if (read_block(mnt->fd, blk, buf) < 0) return -1;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {
@@ -224,9 +361,11 @@ static int dir_is_empty(zeros_mount_t *mnt, uint32_t dir_ino) {
     if (read_inode(mnt, dir_ino, &dir) < 0) return 0;
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            if (read_block(mnt->fd, dir.extents[e].start_block + b, buf) < 0) return 0;
+    uint32_t dir_total = total_extents(&dir);
+    for (uint32_t e = 0; e < dir_total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, buf) < 0) return 0;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {
                 if (entries[i].inode == ZEROS_DIRENT_FREE) continue;
@@ -446,9 +585,11 @@ int zeros_ls(zeros_mount_t *mnt, const char *path) {
     printf("  %-20s  %-5s  %s\n", "──────────────────", "────", "──────");
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            if (read_block(mnt->fd, dir.extents[e].start_block + b, buf) < 0) return -1;
+    uint32_t dir_total = total_extents(&dir);
+    for (uint32_t e = 0; e < dir_total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, buf) < 0) return -1;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {
                 if (entries[i].inode == ZEROS_DIRENT_FREE) continue;
@@ -477,9 +618,11 @@ int zeros_cat(zeros_mount_t *mnt, const char *path) {
 
     uint64_t remaining = inode.size;
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < inode.extent_count && remaining > 0; e++) {
-        for (uint32_t b = 0; b < inode.extents[e].length && remaining > 0; b++) {
-            if (read_block(mnt->fd, inode.extents[e].start_block + b, buf) < 0) return -1;
+    uint32_t file_total = total_extents(&inode);
+    for (uint32_t e = 0; e < file_total && remaining > 0; e++) {
+        zeros_extent ext = get_extent(mnt, &inode, e);
+        for (uint32_t b = 0; b < ext.length && remaining > 0; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, buf) < 0) return -1;
             uint32_t chunk = (remaining < ZEROS_BLOCK_SIZE)
                            ? (uint32_t)remaining : ZEROS_BLOCK_SIZE;
             fwrite(buf, 1, chunk, stdout);
@@ -502,10 +645,17 @@ int zeros_stat_path(zeros_mount_t *mnt, const char *path) {
     printf("  tipo     : %s\n", ZEROS_IS_DIR(inode.mode) ? "directorio" : "archivo");
     printf("  tamaño   : %llu bytes\n", (unsigned long long)inode.size);
     printf("  links    : %u\n", inode.link_count);
-    printf("  extents  : %u\n", inode.extent_count);
-    for (uint16_t e = 0; e < inode.extent_count; e++)
-        printf("    [%u] bloque %u, longitud %u\n",
-               e, inode.extents[e].start_block, inode.extents[e].length);
+    printf("  extents  : %u", inode.extent_count);
+    if (has_indirect(&inode))
+        printf(" (+ %u indirectos)", inode.indirect_count);
+    printf("\n");
+    uint32_t stotal = total_extents(&inode);
+    for (uint32_t e = 0; e < stotal; e++) {
+        zeros_extent ext = get_extent(mnt, &inode, e);
+        printf("    [%u] bloque %u, longitud %u%s\n",
+               e, ext.start_block, ext.length,
+               (e >= ZEROS_MAX_DIRECT_EXTENTS) ? " (indirecto)" : "");
+    }
     return 0;
 }
 
@@ -609,11 +759,7 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
     }
 
     /* Liberamos bloques anteriores si los había */
-    for (uint16_t e = 0; e < inode.extent_count; e++)
-        for (uint32_t b = 0; b < inode.extents[e].length; b++)
-            free_block(mnt, inode.extents[e].start_block + b);
-    inode.extent_count = 0;
-    inode.size = 0;
+    free_all_extents(mnt, &inode);
 
     /* Escribimos los datos bloque a bloque */
     const uint8_t *src = (const uint8_t *)data;
@@ -621,7 +767,8 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
     uint8_t buf[ZEROS_BLOCK_SIZE];
 
     while (written < len) {
-        if (inode.extent_count >= ZEROS_MAX_EXTENTS) {
+        uint32_t cur_total = total_extents(&inode);
+        if (cur_total >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
             fprintf(stderr, "zeros: write: archivo demasiado grande\n"); return -1;
         }
         uint32_t blk = alloc_block(mnt);
@@ -635,18 +782,30 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
         if (write_block(mnt->fd, blk, buf) < 0) return -1;
 
         /* Intentamos extender el extent anterior si el bloque es contiguo */
-        if (inode.extent_count > 0) {
-            zeros_extent *prev = &inode.extents[inode.extent_count - 1];
-            if (prev->start_block + prev->length == blk) {
-                prev->length++;
+        if (cur_total > 0) {
+            zeros_extent prev = get_extent(mnt, &inode, cur_total - 1);
+            if (prev.start_block + prev.length == blk) {
+                /* Extender el último extent */
+                if (cur_total - 1 < ZEROS_MAX_DIRECT_EXTENTS) {
+                    inode.extents[cur_total - 1].length++;
+                } else {
+                    /* Extent indirecto: leer, modificar, escribir */
+                    uint32_t indirect_blk = inode.extents[ZEROS_INDIRECT_SLOT].start_block;
+                    zeros_extent indirect_extents[ZEROS_INDIRECT_EXTENTS];
+                    read_block(mnt->fd, indirect_blk, indirect_extents);
+                    uint32_t idx = cur_total - 1 - ZEROS_MAX_DIRECT_EXTENTS;
+                    indirect_extents[idx].length++;
+                    write_block(mnt->fd, indirect_blk, indirect_extents);
+                }
                 written += chunk;
                 inode.size += chunk;
                 continue;
             }
         }
-        inode.extents[inode.extent_count].start_block = blk;
-        inode.extents[inode.extent_count].length      = 1;
-        inode.extent_count++;
+        if (add_extent(mnt, &inode, blk, 1) < 0) {
+            free_block(mnt, blk);
+            fprintf(stderr, "zeros: write: no se puede añadir extent\n"); return -1;
+        }
         written += chunk;
         inode.size += chunk;
     }
@@ -675,10 +834,8 @@ int zeros_rm(zeros_mount_t *mnt, const char *path) {
         fprintf(stderr, "zeros: rm: '%s': el directorio no esta vacio\n", path); return -1;
     }
 
-    /* Liberar bloques de datos */
-    for (uint16_t e = 0; e < inode.extent_count; e++)
-        for (uint32_t b = 0; b < inode.extents[e].length; b++)
-            free_block(mnt, inode.extents[e].start_block + b);
+    /* Liberar bloques de datos (incluye indirecto si existe) */
+    free_all_extents(mnt, &inode);
     free_inode(mnt, ino);
 
     /* Eliminar la entrada del directorio padre */
@@ -710,9 +867,11 @@ uint8_t *zeros_read_file(zeros_mount_t *mnt, const char *path, uint32_t *out_len
     uint32_t remaining = len;
     uint32_t offset    = 0;
 
-    for (uint16_t e = 0; e < inode.extent_count && remaining > 0; e++) {
-        for (uint32_t b = 0; b < inode.extents[e].length && remaining > 0; b++) {
-            if (read_block(mnt->fd, inode.extents[e].start_block + b, block_buf) < 0) {
+    uint32_t rf_total = total_extents(&inode);
+    for (uint32_t e = 0; e < rf_total && remaining > 0; e++) {
+        zeros_extent ext = get_extent(mnt, &inode, e);
+        for (uint32_t b = 0; b < ext.length && remaining > 0; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, block_buf) < 0) {
                 free(buf); return NULL;
             }
             uint32_t chunk = remaining < ZEROS_BLOCK_SIZE ? remaining : ZEROS_BLOCK_SIZE;
@@ -797,9 +956,11 @@ char *zeros_path_complete(zeros_mount_t *mnt, const char *text, int state) {
     size_t prefix_len = strlen(prefix);
 
     /* ── Iterar por las entradas del directorio ── */
-    while (ext_idx < dir_inode.extent_count && ext_idx < ZEROS_MAX_EXTENTS) {
+    uint32_t pc_total = total_extents(&dir_inode);
+    while (ext_idx < pc_total) {
         if (!buf_valid) {
-            uint32_t blk = dir_inode.extents[ext_idx].start_block + blk_idx;
+            zeros_extent ext = get_extent(mnt, &dir_inode, ext_idx);
+            uint32_t blk = ext.start_block + blk_idx;
             if (read_block(mnt->fd, blk, buf) < 0) return NULL;
             buf_valid = 1;
         }
@@ -823,7 +984,8 @@ char *zeros_path_complete(zeros_mount_t *mnt, const char *text, int state) {
         entry_idx = 0;
         buf_valid = 0;
         blk_idx++;
-        if (blk_idx >= dir_inode.extents[ext_idx].length) {
+        zeros_extent cur_ext = get_extent(mnt, &dir_inode, ext_idx);
+        if (blk_idx >= cur_ext.length) {
             blk_idx = 0;
             ext_idx++;
         }
@@ -852,9 +1014,11 @@ int zeros_readdir(zeros_mount_t *mnt, const char *path,
     if (!ZEROS_IS_DIR(dir.mode)) return -1;
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
-    for (uint16_t e = 0; e < dir.extent_count; e++) {
-        for (uint32_t b = 0; b < dir.extents[e].length; b++) {
-            if (read_block(mnt->fd, dir.extents[e].start_block + b, buf) < 0)
+    uint32_t rd_total = total_extents(&dir);
+    for (uint32_t e = 0; e < rd_total; e++) {
+        zeros_extent ext = get_extent(mnt, &dir, e);
+        for (uint32_t b = 0; b < ext.length; b++) {
+            if (read_block(mnt->fd, ext.start_block + b, buf) < 0)
                 return -1;
             zeros_dirent *entries = (zeros_dirent *)buf;
             for (int i = 0; i < ZEROS_DIRENTS_PER_BLOCK; i++) {

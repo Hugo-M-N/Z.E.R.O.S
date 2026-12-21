@@ -29,3 +29,10 @@ int kzeros_write_file(kzeros_mount_t *mnt, const char *path,
 int kzeros_rm        (kzeros_mount_t *mnt, const char *path);
 
 int kzeros_getattr(kzeros_mount_t *mnt, const char *path, zeros_inode *out);
+
+/* Lee contenido de un archivo en buffer kmalloc'd (el llamador hace kfree) */
+char *kzeros_read_file(kzeros_mount_t *mnt, const char *path, unsigned int *out_len);
+
+/* Autocompletado: devuelve número de coincidencias para 'text' en results[][] */
+int kzeros_path_complete(kzeros_mount_t *mnt, const char *text,
+                          char results[][ZEROS_NAME_MAX + 2], int max_results);

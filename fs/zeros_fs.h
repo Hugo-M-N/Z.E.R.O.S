@@ -33,7 +33,12 @@
 #define ZEROS_BLOCK_SIZE        1024    /* bytes por bloque */
 #define ZEROS_INODE_RATIO         10    /* % del disco reservado para inodos */
 #define ZEROS_INODE_SIZE         128    /* bytes por inodo (8 inodos/bloque) */
-#define ZEROS_MAX_EXTENTS          8    /* extents inline por inodo */
+#define ZEROS_MAX_DIRECT_EXTENTS    7    /* extents directos por inodo */
+#define ZEROS_INDIRECT_SLOT         7    /* índice del puntero indirecto */
+#define ZEROS_INDIRECT_EXTENTS    128    /* extents por bloque indirecto */
+/* Compatibilidad: código viejo que usa ZEROS_MAX_EXTENTS sigue compilando */
+#define ZEROS_MAX_EXTENTS           8    /* Deprecated: usar ZEROS_MAX_DIRECT_EXTENTS */
+/* Máximo total: 7 directos + 128 indirectos = 135 extents ≈ 135 MB */
 #define ZEROS_DIRENT_SIZE        128    /* bytes por entrada de directorio */
 #define ZEROS_NAME_MAX           119    /* máx. chars en un nombre (+ '\0' = 120) */
 
@@ -55,7 +60,7 @@
  * Si al montar el valor no coincide, el disco no es ZEROS. */
 #define ZEROS_MAGIC             0x5A45524F
 
-#define ZEROS_FS_VERSION        1       /* versión del formato en disco */
+#define ZEROS_FS_VERSION        2       /* v2: extents indirectos */
 
 /* Inodo reservado para el directorio raíz */
 #define ZEROS_ROOT_INODE        0
@@ -96,8 +101,13 @@
  *
  *   start_block=10, length=4  →  bloques 10, 11, 12, 13
  *
- * Ventaja: archivos contiguos se describen con un solo extent.
- * Un inodo ZEROS tiene hasta ZEROS_MAX_EXTENTS extents inline.
+ * Organización en el inodo:
+ *   - 7 extents directos (slots 0..6) — punteros inline
+ *   - Slot 7: puntero indirecto → bloque con 128 extents más
+ *   - Máximo: 7 + 128 = 135 extents ≈ 135 MB por archivo
+ *
+ * Para archivos >135 MB se puede añadir doble indirección
+ * en el futuro usando los reserved bytes del inodo.
  * ═══════════════════════════════════════════════════════ */
 
 typedef struct __attribute__((packed)) {
@@ -121,12 +131,13 @@ typedef struct __attribute__((packed)) {
     int64_t     mtime;          /*  8 bytes — timestamp de última modificación */
     int64_t     atime;          /*  8 bytes — timestamp de último acceso */
     uint32_t    mode;           /*  4 bytes — tipo (bits altos) + permisos (bits bajos) */
-    uint16_t    extent_count;   /*  2 bytes — cuántos extents están en uso (0..ZEROS_MAX_EXTENTS) */
-    uint16_t    link_count;     /*  2 bytes — número de enlaces al inodo (para saber cuándo borrarlo) */
+    uint16_t    extent_count;   /*  2 bytes — total de extents (≤7 directos; 9 = indirecto activo) */
+    uint16_t    link_count;     /*  2 bytes — número de enlaces al inodo */
     /* 40 bytes hasta aquí */
-    zeros_extent extents[ZEROS_MAX_EXTENTS]; /* 8 * 8 = 64 bytes */
+    zeros_extent extents[8];   /* 64 bytes — slots 0..6 directos, slot 7 indirecto */
     /* 104 bytes hasta aquí */
-    uint8_t     reserved[24];   /* 24 bytes — padding hasta 128, reservado para versiones futuras */
+    uint16_t    indirect_count; /*  2 bytes — extents usados en el bloque indirecto */
+    uint8_t     reserved[22];   /* 22 bytes — padding hasta 128 */
 } zeros_inode;                  /* total: 128 bytes == ZEROS_INODE_SIZE */
 
 /* Comprobación en tiempo de compilación: el inodo debe medir exactamente ZEROS_INODE_SIZE */
@@ -208,7 +219,13 @@ static const char *ZEROS_INITIAL_DIRS[] __attribute__((unused)) = {
     "/sys/model",
     "/sys/model/weights",
     "/sys/model/cache",
+    "/sys/src",
+    "/sys/src/shell",
+    "/sys/src/fs",
+    "/sys/src/vm",
+    "/sys/src/ai",
     "/bin",
+    "/lib",
     "/etc",
     "/home",
     "/dock",
@@ -220,10 +237,9 @@ static const char *ZEROS_INITIAL_DIRS[] __attribute__((unused)) = {
     "/log/dock",
     "/tmp",
     "/doc",
-    "/sys/src",
-    "/sys/src/shell",
-    "/sys/src/fs",
-    "/sys/src/vm",
+    "/doc/learn",
+    "/doc/learn/ref",
+    "/doc/hardware",
     NULL   /* centinela — fin del array */
 };
 
