@@ -267,7 +267,9 @@ static uint32_t create_dir(int fd, zeros_superblock *sb,
     inode.ctime        = now;
     inode.mtime        = now;
     inode.atime        = now;
-    inode.link_count   = 2;   /* uno por "." + uno por la entrada en el padre */
+    inode.link_count   = 2;   /* base: "." + la entrada en el padre;
+                               * cada subdirectorio que se cree después
+                               * sumará +1 vía el ".." de éste (abajo) */
     inode.extent_count = 1;
     inode.extents[0].start_block = blk;
     inode.extents[0].length      = 1;
@@ -289,6 +291,14 @@ static uint32_t create_dir(int fd, zeros_superblock *sb,
     if (parent_ino != ino) {
         if (dir_add_entry(fd, sb, block_bitmap, parent_ino, name, ino, ZEROS_FT_DIR) < 0)
             return UINT32_MAX;
+
+        /* El ".." del hijo apunta al padre → suma 1 al link_count del padre
+         * (semántica Unix: nlink(dir) = 2 + nº de subdirectorios) */
+        zeros_inode parent;
+        if (read_inode(fd, sb, parent_ino, &parent) == 0) {
+            parent.link_count++;
+            write_inode(fd, sb, parent_ino, &parent);
+        }
     }
 
     return ino;

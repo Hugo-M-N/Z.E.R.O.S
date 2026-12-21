@@ -703,6 +703,14 @@ int zeros_mkdir(zeros_mount_t *mnt, const char *path) {
     /* Entrada en el padre */
     if (dir_add_entry(mnt, parent_ino, name, ino, ZEROS_FT_DIR) < 0) return -1;
 
+    /* El ".." del hijo apunta al padre → suma 1 al link_count del padre
+     * (semántica Unix: nlink(dir) = 2 + nº de subdirectorios) */
+    zeros_inode parent;
+    if (read_inode(mnt, parent_ino, &parent) == 0) {
+        parent.link_count++;
+        write_inode(mnt, parent_ino, &parent);
+    }
+
     return flush_metadata(mnt);
 }
 
@@ -895,6 +903,17 @@ int zeros_rm(zeros_mount_t *mnt, const char *path) {
     uint32_t parent_ino = resolve_parent(mnt, path, name);
     if (parent_ino != UINT32_MAX)
         dir_remove_entry(mnt, parent_ino, name);
+
+    /* Si era un directorio, su ".." dejaba de apuntar al padre → -1 al
+     * link_count del padre (con suelo en 0 por discos de la época en que
+     * el campo no se mantenía) */
+    if (ZEROS_IS_DIR(inode.mode) && parent_ino != UINT32_MAX) {
+        zeros_inode parent;
+        if (read_inode(mnt, parent_ino, &parent) == 0) {
+            if (parent.link_count > 0) parent.link_count--;
+            write_inode(mnt, parent_ino, &parent);
+        }
+    }
 
     return flush_metadata(mnt);
 }
