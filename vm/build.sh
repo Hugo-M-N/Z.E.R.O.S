@@ -32,19 +32,27 @@ if ! command -v nasm >/dev/null; then
     echo "  ERROR: nasm no encontrado. Ejecuta: sudo apt-get install -y nasm"
     exit 1
 fi
+SKIP_ZKERNEL=0
 if ! echo 'int main(){return 0;}' | gcc -m32 -x c - -o /dev/null 2>/dev/null; then
-    echo "  ERROR: gcc-multilib no encontrado. Ejecuta: sudo apt-get install -y gcc-multilib"
-    exit 1
+    echo "  AVISO: sin soporte -m32 (gcc-multilib). El kernel bare-metal está CONGELADO"
+    echo "         (kernel/FROZEN.md) y run.sh no lo usa — se saltará su compilación."
+    SKIP_ZKERNEL=1
 fi
 
 echo "==> Compilando kernel bare metal (i386, arch/x86)..."
+# NOTA: sección CONGELADA (kernel/FROZEN.md). run.sh usa kernel.img (bzImage de
+# Arch); el zkernel.elf es experimental. Si gcc lo estrangula, el build sigue.
 KARCH="$PROJECT/kernel/arch/x86"
 KROOT="$PROJECT/kernel"
 KCFLAGS="-m32 -ffreestanding -nostdlib -fno-stack-protector -Wall -Wextra"
 
-nasm -f elf32 "$KARCH/boot.s"      -o "$BUILD_DIR/k_boot.o"
-nasm -f elf32 "$KARCH/gdt_flush.s" -o "$BUILD_DIR/k_gdt_flush.o"
-nasm -f elf32 "$KARCH/isr.s"       -o "$BUILD_DIR/k_isr.o"
+if [ "$SKIP_ZKERNEL" = "1" ]; then
+    echo "    (saltado: sin -m32)"
+else
+ZKERNEL_OK=1
+nasm -f elf32 "$KARCH/boot.s"      -o "$BUILD_DIR/k_boot.o" || ZKERNEL_OK=0
+nasm -f elf32 "$KARCH/gdt_flush.s" -o "$BUILD_DIR/k_gdt_flush.o" || ZKERNEL_OK=0
+nasm -f elf32 "$KARCH/isr.s"       -o "$BUILD_DIR/k_isr.o" || ZKERNEL_OK=0
 
 for src in "$KARCH/console.c" "$KARCH/gdt.c" "$KARCH/idt.c" \
            "$KARCH/pic.c"     "$KARCH/paging.c" "$KARCH/timer.c" \
@@ -53,9 +61,10 @@ for src in "$KARCH/console.c" "$KARCH/gdt.c" "$KARCH/idt.c" \
            "$KROOT/pmm.c"     "$KROOT/heap.c" "$KROOT/scheduler.c" \
            "$KROOT/kstring.c" "$KROOT/kzeros.c" "$KROOT/keditor.c" "$KROOT/kshell.c" "$KROOT/kernel.c"; do
     base=$(basename "$src" .c)
-    gcc $KCFLAGS -I"$KROOT" -I"$KARCH" -I"$PROJECT/fs" -c "$src" -o "$BUILD_DIR/k_${base}.o"
+    gcc $KCFLAGS -I"$KROOT" -I"$KARCH" -I"$PROJECT/fs" -c "$src" -o "$BUILD_DIR/k_${base}.o" || ZKERNEL_OK=0
 done
 
+if [ "$ZKERNEL_OK" = "1" ]; then
 ld -m elf_i386 -T "$KARCH/kernel.ld" \
     -o "$BUILD_DIR/zkernel.elf" \
     "$BUILD_DIR/k_boot.o" \
@@ -82,6 +91,10 @@ ld -m elf_i386 -T "$KARCH/kernel.ld" \
     "$BUILD_DIR/k_kshell.o" \
     "$BUILD_DIR/k_kernel.o"
 echo "    kernel: $(du -sh "$BUILD_DIR/zkernel.elf" | cut -f1)"
+else
+    echo "    (zkernel sin regenerar — congélalo o revisa los errores de gcc)"
+fi
+fi  # SKIP_ZKERNEL
 
 echo "==> Compilando init (estático)..."
 gcc -Wall -Wextra -std=c11 -static \
@@ -93,12 +106,16 @@ gcc -Wall -Wextra -std=c11 -static \
         "$SCRIPT_DIR/init.c"
 }
 
-echo "==> Compilando shell (estática)..."
+echo "==> Compilando shell (dinámica; sus libs se copian al initramfs)..."
+# Nota: estática era posible en Debian (libreadline.a); Arch solo lleva .so.
+# Dinámica + copia de librerías = funciona en ambas distros.
 cd "$PROJECT/shell"
+# Lista idéntica a la del Makefile raíz (v0.5 modular)
 gcc -Wall -Wextra -std=c11 -I../fs \
-    -static \
     -o "$BUILD_DIR/zeros" \
-    shell.c editor.c \
+    shell.c shell_core.c shell_builtins.c shell_fuse.c shell_readline.c \
+    shell_tui.c shell_tui_status.c shell_tui_panels.c shell_tui_config.c \
+    editor.c \
     ../fs/vfs.c ../fs/vfs_zeros.c ../fs/vfs_host.c \
     ../fs/zeros_mount.c \
     -lreadline -lncurses -ltinfo
@@ -258,7 +275,7 @@ done
 echo "==> Añadiendo curl (descargas HTTPS)..."
 CURL_BIN=$(command -v curl 2>/dev/null || true)
 if [ -z "$CURL_BIN" ]; then
-    echo "  ERROR: curl no encontrado. Ejecuta: sudo apt-get install -y curl"
+    echo "  ERROR: curl no encontrado (pacman -S curl / apt-get install curl)"
     exit 1
 fi
 cp "$CURL_BIN" "$INITRAMFS/bin/curl"
@@ -271,6 +288,14 @@ ldd "$CURL_BIN" | grep -o '/[^ ]*' | while read -r lib; do
 done
 echo "    curl listo: $(du -sh "$INITRAMFS/bin/curl" | cut -f1)"
 
+echo "    Copiando librerías de la shell (readline, ncurses, glibc)..."
+ldd "$BUILD_DIR/zeros" | grep -o '/[^ ]*' | while read -r lib; do
+    [ -f "$lib" ] || continue
+    dest_dir="$INITRAMFS$(dirname "$lib")"
+    mkdir -p "$dest_dir"
+    cp -n "$lib" "$dest_dir/"
+done
+
 echo "==> Añadiendo zeros_fuse y FUSE runtime..."
 # fusermount3: necesario para que FUSE pueda desmontar el filesystem
 FUSERMOUNT=$(command -v fusermount3 2>/dev/null || command -v fusermount 2>/dev/null || true)
@@ -281,7 +306,7 @@ if [ -n "$FUSERMOUNT" ]; then
     [ -u "$FUSERMOUNT" ] && chmod u+s "$INITRAMFS/bin/$(basename "$FUSERMOUNT")"
     echo "    $(basename "$FUSERMOUNT") copiado."
 else
-    echo "    Aviso: fusermount3 no encontrado. Instala: sudo apt-get install -y fuse3"
+    echo "    Aviso: fusermount3 no encontrado (pacman -S fuse3)"
 fi
 # Librerías dinámicas de zeros_fuse (libfuse3.so, libc, etc.)
 echo "    Copiando librerías de zeros_fuse..."
@@ -314,14 +339,22 @@ for libname in readline ncurses tinfo; do
         cp -n "$found" "$SYSLIB/"
         echo "    lib${libname}.a: $(du -sh "$found" | cut -f1)"
     else
-        missing_static="$missing_static lib${libname}-dev"
+        missing_static="$missing_static lib${libname}"
     fi
 done
 if [ -n "$missing_static" ]; then
-    echo "    Aviso: faltan libs estáticas. Instala con:"
-    echo "    sudo apt-get install -y${missing_static}"
+    echo "    Aviso: faltan libs estáticas: $missing_static"
+    echo "    (pacman -S ncurses readline / apt-get install lib${missing_static}-dev)"
 fi
 echo "    readline y ncurses listos."
+
+echo "==> Copiando terminfo (ncurses lo necesita para la TUI)..."
+mkdir -p "$INITRAMFS/usr/share/terminfo"
+# TERM=linux (VGA) y vt100 (serie): entradas mínimas para que la TUI arranque
+for sub in l v; do
+    [ -d "/usr/share/terminfo/$sub" ] && cp -r "/usr/share/terminfo/$sub" "$INITRAMFS/usr/share/terminfo/"
+done
+echo "    terminfo listo: $(du -sh "$INITRAMFS/usr/share/terminfo" 2>/dev/null | cut -f1)"
 
 echo "==> Copiando certificados CA (HTTPS)..."
 mkdir -p "$INITRAMFS/etc/ssl/certs"
@@ -371,7 +404,7 @@ fi
 echo "==> Añadiendo TCC (compilador de C)..."
 TCC_BIN=$(command -v tcc 2>/dev/null || true)
 if [ -z "$TCC_BIN" ]; then
-    echo "  ERROR: tcc no encontrado. Ejecuta: sudo apt-get install -y tcc"
+    echo "  ERROR: tcc no encontrado (pacman -S tcc)"
     exit 1
 fi
 cp "$TCC_BIN" "$INITRAMFS/bin/tcc"
@@ -393,8 +426,10 @@ echo "    TCC listo: $(du -sh "$INITRAMFS/bin/tcc" | cut -f1)"
 echo "==> Incluyendo musl libc (librería estándar C)..."
 MUSL_INC=$(find /usr/include -maxdepth 1 -name "*-linux-musl" -type d 2>/dev/null | head -1)
 MUSL_LIB=$(find /usr/lib     -maxdepth 1 -name "*-linux-musl" -type d 2>/dev/null | head -1)
+[ -z "$MUSL_INC" ] && [ -d /usr/lib/musl/include ] && MUSL_INC=/usr/lib/musl/include # layout Arch
+[ -z "$MUSL_LIB" ] && [ -d /usr/lib/musl/lib  ] && MUSL_LIB=/usr/lib/musl/lib    # layout Arch
 if [ -z "$MUSL_INC" ] || [ -z "$MUSL_LIB" ]; then
-    echo "  ERROR: musl-dev no encontrado. Ejecuta: sudo apt-get install -y musl-dev"
+    echo "  ERROR: musl no encontrado (pacman -S musl / apt-get install musl-dev)"
     exit 1
 fi
 mkdir -p "$INITRAMFS/usr/lib/musl/include"
@@ -405,13 +440,15 @@ cp -r "$MUSL_INC/." "$INITRAMFS/usr/lib/musl/include/"
 # garantiza que stdio.h se encuentre independientemente de la ubicación de TCC.
 cp -r "$MUSL_INC/." "$INITRAMFS/usr/include/"
 
-TCC_SYSLIB="$INITRAMFS/usr/lib/x86_64-linux-gnu"
-mkdir -p "$TCC_SYSLIB/tcc"
-for f in crt1.o crti.o crtn.o libc.a; do
-    [ -f "$MUSL_LIB/$f" ] && cp "$MUSL_LIB/$f" "$TCC_SYSLIB/"
+# El tcc de Arch busca el crt en /usr/lib64 (no hace caso del -B para el crt)
+for dst in "$INITRAMFS/usr/lib64" "$INITRAMFS/usr/lib/x86_64-linux-gnu"; do
+    mkdir -p "$dst"
+    for f in crt1.o crti.o crtn.o libc.a; do
+        [ -f "$MUSL_LIB/$f" ] && cp "$MUSL_LIB/$f" "$dst/"
+    done
+    LIBTCC1=$(find /usr/lib/tcc /usr/lib -maxdepth 2 -name "libtcc1.a" 2>/dev/null | head -1)
+    [ -n "$LIBTCC1" ] && cp "$LIBTCC1" "$dst/"
 done
-LIBTCC1=$(find /usr/lib -name "libtcc1.a" 2>/dev/null | head -1)
-[ -n "$LIBTCC1" ] && cp "$LIBTCC1" "$TCC_SYSLIB/"
 echo "    musl incluido: $(du -sh "$INITRAMFS/usr/lib/musl" | cut -f1)"
 
 echo "==> Empaquetando initramfs.img..."
@@ -423,17 +460,23 @@ dd if="$TMP_IMG" of="$OUT_INITRAMFS" bs=1M 2>/dev/null
 rm -f "$TMP_IMG"
 
 echo "==> Copiando kernel..."
-KERNEL=$(ls /boot/vmlinuz-* | sort -V | tail -1)
-sudo cp "$KERNEL" "$OUT_KERNEL"
-sudo chmod 644 "$OUT_KERNEL"
+KERNEL=$(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -1)
+if [ -n "$KERNEL" ] && [ -r "$KERNEL" ]; then
+    cp "$KERNEL" "$OUT_KERNEL"
+elif [ -n "$KERNEL" ]; then
+    sudo cp "$KERNEL" "$OUT_KERNEL" 2>/dev/null \
+        || echo "    Aviso: kernel.img sin actualizar (sin permisos para $KERNEL; se mantiene el anterior)"
+    sudo chmod 644 "$OUT_KERNEL" 2>/dev/null || true
+else
+    echo "    Aviso: no hay /boot/vmlinuz-* visible; se mantiene el kernel.img anterior"
+fi
 
 # ── ISO arrancable para VirtualBox ───────────────────────────
 # Usa syslinux/isolinux como bootloader para arrancar kernel + initramfs.
 # VirtualBox no tiene equivalente al -kernel de QEMU, necesita un bootloader.
 echo "==> Generando ISO para VirtualBox..."
-if ! command -v xorriso >/dev/null || ! dpkg -l isolinux syslinux-common 2>/dev/null | grep -q "^ii"; then
-    echo "    Falta xorriso/isolinux. Ejecuta:"
-    echo "    sudo apt-get install -y xorriso isolinux syslinux-common"
+if ! command -v xorriso >/dev/null; then
+    echo "    Falta xorriso (pacman -S xorriso / apt-get install xorriso isolinux syslinux-common)."
     echo "    Saltando generación de ISO."
 else
     ISO_DIR="$BUILD_DIR/iso"
@@ -447,7 +490,8 @@ else
     cp "$BUILD_DIR/zkernel.elf" "$ISO_DIR/boot/zkernel.elf"
 
     # Bootloader syslinux (rutas fijas en Ubuntu)
-    ISOLINUX_BIN="/usr/lib/ISOLINUX/isolinux.bin"
+    # Debian: /usr/lib/ISOLINUX · Arch: /usr/lib/syslinux/bios
+    ISOLINUX_BIN=$(find /usr/lib/ISOLINUX /usr/lib/syslinux/bios -name "isolinux.bin" 2>/dev/null | head -1)
     SYSLINUX_DIR="/usr/lib/syslinux/modules/bios"
 
     cp "$ISOLINUX_BIN" "$ISO_DIR/boot/syslinux/"

@@ -117,6 +117,8 @@ static void extract_headers(zeros_mount_t *mnt) {
         "/sys/src/fs/zeros_mount.h",
         "/sys/src/fs/vfs.h",
         "/sys/src/shell/editor.h",
+        "/sys/src/shell/shell.h",
+        "/sys/src/ai/ipc.h",
         NULL
     };
     for (int i = 0; headers[i]; i++) {
@@ -238,14 +240,18 @@ int main(void) {
     /* Extraer headers una vez para todos los binarios */
     extract_headers(mnt);
 
+    /* strtok global es Veneno aquí: zeros_write_file → resolve_path usa
+     * strtok("/") internamente y destruiría el estado del bucle del BUILD
+     * (bug real: solo se compilaba la 1ª entrada). strtok_r con estado propio. */
     int ok = 0, fail = 0;
-    char *line = strtok((char *)build_buf, "\n");
+    char *saveptr = NULL;
+    char *line = strtok_r((char *)build_buf, "\n", &saveptr);
 
     while (line) {
         /* Saltar comentarios y líneas vacías */
         while (*line == ' ' || *line == '\t') line++;
         if (line[0] == '#' || line[0] == '\0') {
-            line = strtok(NULL, "\n");
+            line = strtok_r(NULL, "\n", &saveptr);
             continue;
         }
         /* Eliminar \r */
@@ -260,7 +266,7 @@ int main(void) {
             tokens[n++] = tok;
             tok = strtok(NULL, " \t");
         }
-        if (n < 2) { line = strtok(NULL, "\n"); continue; }
+        if (n < 2) { line = strtok_r(NULL, "\n", &saveptr); continue; }
 
         printf("  %-20s ", tokens[0]);
         fflush(stdout);
@@ -273,7 +279,7 @@ int main(void) {
             fail++;
         }
 
-        line = strtok(NULL, "\n");
+        line = strtok_r(NULL, "\n", &saveptr);
     }
 
     free(build_buf);

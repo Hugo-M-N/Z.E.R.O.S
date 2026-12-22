@@ -322,13 +322,31 @@ int main(void) {
         NULL
     };
 
+    /* ── ¿Consola serie? ─────────────────────────────────────
+     * Si el kernel arrancó con console=ttyS0, la shell va a /dev/ttyS0
+     * en modo readline (sin TUI). Clave para depurar en QEMU -nographic
+     * y para PROMETEO (el dispositivo no siempre tendrá VGA).
+     */
+    int serial_console = 0;
+    {
+        FILE *cmd = fopen("/proc/cmdline", "r");
+        char cbuf[512] = {0};
+        if (cmd) {
+            size_t n = fread(cbuf, 1, sizeof(cbuf) - 1, cmd);
+            (void)n;
+            fclose(cmd);
+            if (strstr(cbuf, "console=ttyS0")) serial_console = 1;
+        }
+    }
+
     while (1) {
         pid_t pid = fork();
 
         if (pid == 0) {
             /* Crear nueva sesión */
             setsid();
-            int tty_fd = open("/dev/tty0", O_RDWR);
+            const char *tty_path = serial_console ? "/dev/ttyS0" : "/dev/tty0";
+            int tty_fd = open(tty_path, O_RDWR);
             if (tty_fd >= 0) {
                 ioctl(tty_fd, TIOCSCTTY, 0);
                 dup2(tty_fd, STDIN_FILENO);
@@ -336,14 +354,16 @@ int main(void) {
                 dup2(tty_fd, STDERR_FILENO);
                 if (tty_fd > STDERR_FILENO) close(tty_fd);
             }
-            /* Proceso hijo: lanzar la shell (TUI mode) */
-            if (disk_arg[0]) {
-                char *argv[] = { "/bin/zeros", disk_arg, "--tui", NULL };
-                execve("/bin/zeros", argv, envp);
-            } else {
-                char *argv[] = { "/bin/zeros", "--tui", NULL };
-                execve("/bin/zeros", argv, envp);
-            }
+            /* Proceso hijo: lanzar la shell
+             *  - VGA:  modo TUI (ncurses)
+             *  - serie: modo readline (la TUI sobre ttyS0 sin terminfo
+             *           de vt100 es frágil; readline es robusto) */
+            char *argv[4] = { "/bin/zeros", NULL, NULL, NULL };
+            int ai = 1;
+            if (disk_arg[0]) argv[ai++] = disk_arg;
+            if (!serial_console) argv[ai++] = "--tui";
+            argv[ai] = NULL;
+            execve("/bin/zeros", argv, envp);
             perror("init: no se pudo lanzar /bin/zeros");
             _exit(1);
         }
