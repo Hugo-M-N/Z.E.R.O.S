@@ -19,6 +19,7 @@ fs/zeros_populate.c
 fs/zeros_update.c
 fs/zeros_upgrade.c
 fs/zeros_shell_update.c
+fs/zeros_fsck.c
 fs/zeros_fuse.c
 ai/ipc.h
 ai/ipc.c

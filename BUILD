@@ -9,6 +9,7 @@
 # La shell solo puede actualizarse reconstruyendo el initramfs desde el host
 # con build.sh. El resto de herramientas solo usan POSIX puro y compilan con TCC.
 
+zeros_fsck    fs/zeros_fsck.c
 zeros_format   fs/zeros_format.c
 zeros_populate fs/zeros_populate.c fs/zeros_mount.c
 update   fs/zeros_update.c fs/zeros_mount.c
