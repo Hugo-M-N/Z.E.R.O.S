@@ -1,4 +1,5 @@
 # Binarios compilados
+bin/zeros
 shell/zeros
 shell/zeros_static
 fs/zeros_format

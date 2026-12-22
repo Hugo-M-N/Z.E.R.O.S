@@ -165,25 +165,6 @@ static zeros_extent get_extent(zeros_mount_t *mnt, const zeros_inode *inode, uin
     return indirect_extents[indirect_idx];
 }
 
-/* Callback para iterate_extents */
-typedef int (*extent_visitor)(zeros_mount_t *mnt, uint32_t blk, void *ctx);
-
-/* Itera todos los bloques de datos del inodo (directos + indirectos) */
-__attribute__((unused))
-static int iterate_extents(zeros_mount_t *mnt, const zeros_inode *inode,
-                           extent_visitor visit, void *ctx) {
-    uint32_t total = total_extents(inode);
-
-    for (uint32_t idx = 0; idx < total; idx++) {
-        zeros_extent ext = get_extent(mnt, inode, idx);
-        for (uint32_t b = 0; b < ext.length; b++) {
-            int rc = visit(mnt, ext.start_block + b, ctx);
-            if (rc != 0) return rc;
-        }
-    }
-    return 0;
-}
-
 /* Libera todos los bloques de datos + el bloque indirecto si existe */
 static void free_all_extents(zeros_mount_t *mnt, zeros_inode *inode) {
     uint32_t total = total_extents(inode);
@@ -240,12 +221,6 @@ static int add_extent(zeros_mount_t *mnt, zeros_inode *inode,
 
     write_block(mnt->fd, indirect_blk, indirect_extents);
     return 0;
-}
-
-/* Guarda el inodo con el conteo correcto de extents */
-__attribute__((unused))
-static int save_inode_extents(zeros_mount_t *mnt, uint32_t ino, zeros_inode *inode) {
-    return write_inode(mnt, ino, inode);
 }
 
 /* ══════════════════════════════════════════════════════════
