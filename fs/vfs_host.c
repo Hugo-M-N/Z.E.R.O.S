@@ -195,6 +195,12 @@ static int h_df(void *ctx, uint64_t out[4]) {
     return 0;
 }
 
+static int h_chmod(void *ctx, const char *path, uint32_t mode) {
+    (void)ctx;
+    if (chmod(path, mode) < 0) { perror("zeros: chmod"); return -1; }
+    return 0;
+}
+
 /* ── Vtable ──────────────────────────────────────────────── */
 
 static const vfs_ops_t host_ops = {
@@ -212,6 +218,7 @@ static const vfs_ops_t host_ops = {
     .path_complete = h_path_complete,
     .readdir       = h_readdir,
     .df            = h_df,
+    .chmod         = h_chmod,
 };
 
 /* ── Constructor ─────────────────────────────────────────── */

@@ -627,6 +627,7 @@ int zeros_stat_path(zeros_mount_t *mnt, const char *path) {
     printf("  inodo    : %u\n", ino);
     printf("  tipo     : %s\n", ZEROS_IS_DIR(inode.mode) ? "directorio" : "archivo");
     printf("  tamaño   : %llu bytes\n", (unsigned long long)inode.size);
+    printf("  permisos : %04o\n", inode.mode & 0777u);
     printf("  links    : %u\n", inode.link_count);
     printf("  extents  : %u", inode.extent_count);
     if (has_indirect(&inode))
@@ -1094,5 +1095,19 @@ int zeros_df(zeros_mount_t *mnt, uint64_t out[4]) {
     out[2] = mnt->sb.free_blocks;
     out[3] = mnt->sb.free_inodes;
     return 0;
+}
+
+/* ── Permisos (chmod) ────────────────────────────────────── */
+
+int zeros_chmod(zeros_mount_t *mnt, const char *path, uint32_t mode) {
+    uint32_t ino = resolve_path(mnt, path);
+    if (ino == UINT32_MAX) {
+        fprintf(stderr, "zeros: chmod: '%s': no existe\n", path); return -1;
+    }
+    zeros_inode inode;
+    if (read_inode(mnt, ino, &inode) < 0) return -1;
+    inode.mode = (inode.mode & ~0777u) | (mode & 0777u);
+    if (write_inode(mnt, ino, &inode) < 0) return -1;
+    return flush_metadata(mnt);
 }
 

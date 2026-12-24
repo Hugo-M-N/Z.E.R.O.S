@@ -126,6 +126,10 @@ static int builtin_help(char **args) {
     printf("  grep  [-i] [-n] pat [f...]  Busca en ficheros o stdin\n");
     printf("  wc    [-l|-w|-c] [f...]     Cuenta líneas/palabras/caracteres\n");
     printf("  head/tail [-n N] [f]  Primeras/últimas N líneas\n");
+    printf("  diff  <f1> <f2>       Diferencias línea a línea\n");
+    printf("  chmod <octal> <path>  Cambia permisos\n");
+    printf("  source <script>       Ejecuta un script línea a línea\n");
+    printf("  alias [n cmd]         Define/lista atajos\n");
     printf("  edit  <path>          Abre el editor de texto\n");
     printf("  echo  [-n] texto      Escribe por stdout\n");
     printf("\n  Pipeline: cmd1 | cmd2     Redirección: > >> <\n");
@@ -141,7 +145,11 @@ static int builtin_help(char **args) {
  * ══════════════════════════════════════════════════════════ */
 
 static int builtin_ls(char **args) {
-    vfs_ls(g_vfs, args[1]);
+    /* los flags (-la, -l, ...) se aceptan y se ignoran por ahora */
+    const char *path = NULL;
+    for (int i = 1; args[i]; i++)
+        if (args[i][0] != '-') path = args[i];
+    vfs_ls(g_vfs, path);
     return 1;
 }
 
@@ -629,6 +637,152 @@ static int builtin_tail(char **args) {
 }
 
 /* ══════════════════════════════════════════════════════════
+ * diff <f1> <f2> — diferencias línea a línea (LCS)
+ *
+ * Recorte de prefijo/sufijo común + programación dinámica en el
+ * centro. Salida estilo unified simplificado: contexto "  ",
+ * eliminaciones "- ", inserciones "+ ". Límite: si el centro es
+ * mayor que 2M celdas, se muestra como bloque único sin LCS.
+ * ══════════════════════════════════════════════════════════ */
+
+typedef struct { const uint8_t *p; uint32_t len; } zline;
+
+static zline *split_lines(const uint8_t *buf, uint32_t len, uint32_t *out_n) {
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < len; k++) if (buf[k] == '\n') n++;
+    if (len > 0 && buf[len - 1] != '\n') n++;
+
+    zline *v = malloc((n ? n : 1) * sizeof(zline));
+    if (!v) { *out_n = 0; return NULL; }
+    uint32_t i = 0, start = 0;
+    for (uint32_t k = 0; k < len; k++) {
+        if (buf[k] == '\n') { v[i].p = buf + start; v[i].len = k - start; i++; start = k + 1; }
+    }
+    if (start < len) { v[i].p = buf + start; v[i].len = len - start; i++; }
+    *out_n = i;
+    return v;
+}
+
+static int zline_eq(const zline *a, const zline *b) {
+    return a->len == b->len && memcmp(a->p, b->p, a->len) == 0;
+}
+
+static int builtin_diff(char **args) {
+    if (!args[1] || !args[2]) { fprintf(stderr, "uso: diff <f1> <f2>\n"); return 1; }
+
+    uint32_t l1, l2;
+    uint8_t *b1 = vfs_read_file(g_vfs, args[1], &l1);
+    uint8_t *b2 = vfs_read_file(g_vfs, args[2], &l2);
+    if (!b1 || !b2) {
+        fprintf(stderr, "diff: no se puede leer '%s' o '%s'\n", args[1], args[2]);
+        free(b1); free(b2); return 1;
+    }
+
+    uint32_t n1, n2;
+    zline *A = split_lines(b1, l1, &n1);
+    zline *B = split_lines(b2, l2, &n2);
+
+    printf("--- %s\n+++ %s\n", args[1], args[2]);
+
+    /* recorte de prefijo y sufijo comunes */
+    uint32_t pre = 0;
+    while (pre < n1 && pre < n2 && zline_eq(&A[pre], &B[pre])) pre++;
+    uint32_t suf = 0;
+    while (suf < n1 - pre && suf < n2 - pre && zline_eq(&A[n1 - 1 - suf], &B[n2 - 1 - suf])) suf++;
+
+    uint32_t m = n1 - pre - suf, n = n2 - pre - suf;
+    if (m == 0 && n == 0) {
+        printf("  (idénticos)\n");
+    } else if ((uint64_t)m * (uint64_t)n > 2000000u) {
+        /* demasiado grande para LCS: bloque único */
+        for (uint32_t i = pre; i < pre + m; i++)
+            printf("- %.*s\n", (int)A[i].len, A[i].p);
+        for (uint32_t j = pre; j < pre + n; j++)
+            printf("+ %.*s\n", (int)B[j].len, B[j].p);
+    } else {
+        uint32_t W = n + 1;
+        uint32_t *dp = calloc((uint64_t)(m + 1) * W, sizeof(uint32_t));
+        if (!dp) { fprintf(stderr, "diff: sin memoria\n"); goto out; }
+        for (int64_t r = (int64_t)m - 1; r >= 0; r--) {
+            for (int64_t c = (int64_t)n - 1; c >= 0; c--) {
+                uint64_t idx = (uint64_t)r * W + c;
+                if (zline_eq(&A[pre + r], &B[pre + c]))
+                    dp[idx] = dp[(uint64_t)(r + 1) * W + (c + 1)] + 1;
+                else {
+                    uint32_t d1 = dp[(uint64_t)(r + 1) * W + c];
+                    uint32_t d2 = dp[(uint64_t)r * W + (c + 1)];
+                    dp[idx] = d1 > d2 ? d1 : d2;
+                }
+            }
+        }
+        uint32_t r = 0, c = 0;
+        while (r < m || c < n) {
+            if (r < m && c < n && zline_eq(&A[pre + r], &B[pre + c])) {
+                printf("  %.*s\n", (int)A[pre + r].len, A[pre + r].p);
+                r++; c++;
+            } else if (r < m && (c >= n || dp[(uint64_t)(r + 1) * W + c] >= dp[(uint64_t)r * W + (c + 1)])) {
+                printf("- %.*s\n", (int)A[pre + r].len, A[pre + r].p);
+                r++;
+            } else {
+                printf("+ %.*s\n", (int)B[pre + c].len, B[pre + c].p);
+                c++;
+            }
+        }
+        free(dp);
+    }
+out:
+    free(A); free(B); free(b1); free(b2);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * chmod <octal> <path>
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_chmod(char **args) {
+    if (!args[1] || !args[2]) { fprintf(stderr, "uso: chmod <octal> <path>\n"); return 1; }
+    uint32_t mode = (uint32_t)strtoul(args[1], NULL, 8);
+    if (vfs_chmod(g_vfs, args[2], mode) != 0) return 1;
+    printf("chmod: %s → %s\n", args[2], args[1]);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * source <script> — ejecuta cada línea con el motor completo
+ * (líneas vacías y comentarios # se saltan)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_source(char **args) {
+    if (!args[1]) { fprintf(stderr, "uso: source <script>\n"); return 1; }
+    uint32_t len;
+    uint8_t *buf = vfs_read_file(g_vfs, args[1], &len);
+    if (!buf) { fprintf(stderr, "source: no se puede leer '%s'\n", args[1]); return 1; }
+
+    const char *p = (const char *)buf, *end = p + len;
+    int ncmd = 0;
+    while (p < end) {
+        const char *eol = memchr(p, '\n', (size_t)(end - p));
+        size_t ll = eol ? (size_t)(eol - p) : (size_t)(end - p);
+
+        char cmdline[SHELL_MAX_INPUT];
+        size_t cl = ll < sizeof(cmdline) - 1 ? ll : sizeof(cmdline) - 1;
+        memcpy(cmdline, p, cl);
+        cmdline[cl] = '\0';
+        cmdline[strcspn(cmdline, "\r")] = '\0';
+        p += ll + (eol ? 1 : 0);
+
+        char *t = cmdline;
+        while (*t == ' ' || *t == '\t') t++;
+        if (!t[0] || t[0] == '#') continue;
+        shell_execute_line(t);
+        ncmd++;
+    }
+    printf("source: %d comandos ejecutados desde %s\n", ncmd, args[1]);
+    free(buf);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
  * Despachador de built-ins
  * ══════════════════════════════════════════════════════════ */
 
@@ -656,5 +810,9 @@ int shell_run_builtin(char **args) {
     if (strcmp(args[0], "wc")       == 0) return builtin_wc(args);
     if (strcmp(args[0], "head")     == 0) return builtin_head(args);
     if (strcmp(args[0], "tail")     == 0) return builtin_tail(args);
+    if (strcmp(args[0], "diff")     == 0) return builtin_diff(args);
+    if (strcmp(args[0], "chmod")    == 0) return builtin_chmod(args);
+    if (strcmp(args[0], "source")   == 0) return builtin_source(args);
+    if (strcmp(args[0], "alias")    == 0) return shell_alias_main(args);
     return 0;
 }

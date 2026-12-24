@@ -84,4 +84,8 @@ int zeros_rm(zeros_mount_t *mnt, const char *path);
  * out[2]=bloques libres, out[3]=inodos libres. */
 int zeros_df(zeros_mount_t *mnt, uint64_t out[4]);
 
+/* ── Permisos ────────────────────────────────────────────
+ * Cambia los bits de permisos (0777) de path preservando el tipo. */
+int zeros_chmod(zeros_mount_t *mnt, const char *path, uint32_t mode);
+
 #endif /* ZEROS_MOUNT_H */

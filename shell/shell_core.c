@@ -36,6 +36,7 @@ const char *g_builtins[] = {
     "cd", "exit", "help", "shutdown", "clear", "pwd",
     "ls", "mkdir", "touch", "cat", "write", "rm", "stat", "edit", "cc",
     "echo", "df", "cp", "mv", "grep", "wc", "head", "tail",
+    "diff", "chmod", "source", "alias",
     NULL
 };
 
@@ -197,6 +198,81 @@ static int shell_stage(char **args, const char *in_file,
 }
 
 /* ══════════════════════════════════════════════════════════
+ * Alias — atajos de comando (expansión solo de la primera palabra)
+ * ══════════════════════════════════════════════════════════ */
+
+#define SHELL_MAX_ALIASES 16
+static struct { char name[64]; char cmd[SHELL_MAX_INPUT]; } g_aliases[SHELL_MAX_ALIASES];
+static int g_naliases = 0;
+
+int shell_alias_set(const char *name, const char *cmd) {
+    if (!name[0] || strcmp(name, "alias") == 0) return -1;
+    for (int i = 0; i < g_naliases; i++) {
+        if (strcmp(g_aliases[i].name, name) == 0) {
+            strncpy(g_aliases[i].cmd, cmd, SHELL_MAX_INPUT - 1);
+            g_aliases[i].cmd[SHELL_MAX_INPUT - 1] = '\0';
+            return 0;
+        }
+    }
+    if (g_naliases >= SHELL_MAX_ALIASES) return -1;
+    strncpy(g_aliases[g_naliases].name, name, sizeof(g_aliases[0].name) - 1);
+    strncpy(g_aliases[g_naliases].cmd, cmd, SHELL_MAX_INPUT - 1);
+    g_naliases++;
+    return 0;
+}
+
+const char *shell_alias_lookup(const char *name) {
+    for (int i = 0; i < g_naliases; i++)
+        if (strcmp(g_aliases[i].name, name) == 0) return g_aliases[i].cmd;
+    return NULL;
+}
+
+int shell_alias_main(char **args) {
+    if (!args[1]) {
+        for (int i = 0; i < g_naliases; i++)
+            printf("alias %s = %s\n", g_aliases[i].name, g_aliases[i].cmd);
+        return 1;
+    }
+    if (!args[2]) {
+        const char *c = shell_alias_lookup(args[1]);
+        if (c) printf("alias %s = %s\n", args[1], c);
+        else fprintf(stderr, "alias: '%s' no definido\n", args[1]);
+        return 1;
+    }
+    char cmd[SHELL_MAX_INPUT] = "";
+    for (int i = 2; args[i]; i++) {
+        if (i > 2) strncat(cmd, " ", sizeof(cmd) - strlen(cmd) - 1);
+        strncat(cmd, args[i], sizeof(cmd) - strlen(cmd) - 1);
+    }
+    if (shell_alias_set(args[1], cmd) != 0)
+        fprintf(stderr, "alias: tabla llena o nombre inválido\n");
+    else
+        printf("alias: %s → %s\n", args[1], cmd);
+    return 1;
+}
+
+/* Expande el alias de la primera palabra (una sola vez, sin recursión) */
+static void alias_expand(char *line, size_t cap) {
+    char first[64] = "";
+    size_t i = 0;
+    while (line[i] && line[i] != ' ' && line[i] != '\t' && i < sizeof(first) - 1) {
+        first[i] = line[i]; i++;
+    }
+    first[i] = '\0';
+    if (!first[0]) return;
+    const char *rep = shell_alias_lookup(first);
+    if (!rep) return;
+    /* anti-recursión: si el propio comando empieza por el alias, no expandir */
+    size_t rl = strlen(first);
+    if (strncmp(rep, first, rl) == 0 && (rep[rl] == '\0' || rep[rl] == ' ')) return;
+    const char *rest = line + i;
+    if (strlen(rep) + strlen(rest) + 2 >= cap) return;
+    char tmp[SHELL_MAX_INPUT + 512];
+    snprintf(tmp, sizeof(tmp), "%s%s", rep, rest);
+    snprintf(line, cap, "%s", tmp);
+}
+
+/* ══════════════════════════════════════════════════════════
  * Pipeline — divide la línea por '|' y encadena segmentos
  *
  * Implementación: cada segmento escribe su salida en un fichero
@@ -205,7 +281,13 @@ static int shell_stage(char **args, const char *in_file,
  * tamaños con los que trabaja ZEROS (nada de streams infinitos).
  * ══════════════════════════════════════════════════════════ */
 
-void shell_execute_line(char *line) {
+void shell_execute_line(char *line_in) {
+    /* expansión de alias sobre una copia (el pipeline reescribe la línea) */
+    char expanded[SHELL_MAX_INPUT + 512];
+    snprintf(expanded, sizeof(expanded), "%s", line_in);
+    alias_expand(expanded, sizeof(expanded));
+    char *line = expanded;
+
     /* 1. dividir por '|' (v1: sin comillas dentro de pipelines) */
     char *segs[SHELL_MAX_ARGS];
     int nseg = 0;
@@ -250,6 +332,44 @@ void shell_execute_line(char *line) {
         if (i > 0 && prev_file[0]) unlink(prev_file);
         if (i < nseg - 1) strncpy(prev_file, cur_file, sizeof(prev_file) - 1);
     }
+}
+
+/* Ejecuta el fichero de arranque de la shell (rc):
+ *   host/FUSE → $HOME/.zerosrc · VFS → /etc/zerosrc
+ * Líneas vacías y comentarios (#) se saltan. */
+void shell_run_rc(void) {
+    char path[512];
+    uint32_t len = 0;
+    uint8_t *buf = NULL;
+
+    if (g_fuse_mnt[0] || g_vfs->is_host) {
+        const char *home = getenv("HOME");
+        if (home && home[0]) {
+            snprintf(path, sizeof(path), "%s/.zerosrc", home);
+            buf = vfs_read_file(g_vfs, path, &len);
+        }
+    }
+    if (!buf) buf = vfs_read_file(g_vfs, "/etc/zerosrc", &len);
+    if (!buf) return;
+
+    const char *p = (const char *)buf, *end = p + len;
+    while (p < end) {
+        const char *eol = memchr(p, '\n', (size_t)(end - p));
+        size_t ll = eol ? (size_t)(eol - p) : (size_t)(end - p);
+
+        char cmdline[SHELL_MAX_INPUT];
+        size_t cl = ll < sizeof(cmdline) - 1 ? ll : sizeof(cmdline) - 1;
+        memcpy(cmdline, p, cl);
+        cmdline[cl] = '\0';
+        cmdline[strcspn(cmdline, "\r")] = '\0';
+        p += ll + (eol ? 1 : 0);
+
+        char *t = cmdline;
+        while (*t == ' ' || *t == '\t') t++;
+        if (!t[0] || t[0] == '#') continue;
+        shell_execute_line(t);
+    }
+    free(buf);
 }
 
 /* ══════════════════════════════════════════════════════════

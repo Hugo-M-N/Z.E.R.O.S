@@ -59,6 +59,10 @@ static int z_df(void *ctx, uint64_t out[4]) {
     return zeros_df((zeros_mount_t *)ctx, out);
 }
 
+static int z_chmod(void *ctx, const char *p, uint32_t mode) {
+    return zeros_chmod((zeros_mount_t *)ctx, p, mode);
+}
+
 /* ── Vtable ──────────────────────────────────────────────── */
 
 static const vfs_ops_t zeros_ops = {
@@ -76,6 +80,7 @@ static const vfs_ops_t zeros_ops = {
     .path_complete = z_path_complete,
     .readdir       = z_readdir,
     .df            = z_df,
+    .chmod         = z_chmod,
 };
 
 /* ── Constructor ─────────────────────────────────────────── */

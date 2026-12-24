@@ -79,6 +79,9 @@ int main(int argc, char *argv[]) {
     if (!tui_mode)
         printf("Escribe 'help' para ayuda\n\n");
 
+    /* Fichero de arranque: $HOME/.zerosrc (host/FUSE) o /etc/zerosrc (VFS) */
+    shell_run_rc();
+
     /* Lanzar REPL: TUI o readline */
     if (tui_mode) {
         shell_tui_run(NULL);

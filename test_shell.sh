@@ -44,6 +44,21 @@ run "echo primera\nexit\n" > /dev/null
 [ -f "$HOME/.zeros_history" ] && { PASS=$((PASS+1)); echo "  [OK]   .zeros_history creado"; } || { FAILS=$((FAILS+1)); echo "  [FALLO] .zeros_history no existe"; }
 has "history contiene comandos" "echo primera" "$(cat "$HOME/.zeros_history" 2>/dev/null)"
 
+echo "=== Fase 2: diff / chmod / alias / source ==="
+O=$(run "write d1.txt linea-comun\nwrite d1.txt linea-vieja\n" )
+O=$(run "echo linea-comun\n" >/dev/null; printf 'write d1.txt linea-comun\nwrite d1.txt linea-vieja\n' | "$OLDPWD/$S" 2>&1)
+O=$(run "write d1.txt linea-comun\nwrite d1.txt linea-vieja\necho __FIN__\n")
+O=$(run "echo linea-comun\necho linea-nueva\n")
+O=$(run "write d2.txt linea-comun\nwrite d2.txt linea-nueva\n")
+O=$(run "diff d1.txt d2.txt\n");  has "diff marca - " "linea-vieja" "$(echo "$O" | grep '^- ')"; has "diff +" "linea-nueva" "$(echo "$O" | grep '^+')"
+O=$(run "chmod 600 d2.txt\nstat d2.txt\n");  has "chmod + stat" "0600" "$(echo "$O" | tr '\n' ' ')"
+O=$(run "alias ll ls -la\nll\n");  has "alias ll expande" "nombre" "$(echo "$O" | tr '\n' ' ')"
+O=$(run "write s.zs echo desde-script\nsource s.zs\n");  has "source ejecuta script" "desde-script" "$(echo "$O" | tr '\n' ' ')"
+
+echo "=== .zerosrc en el arranque ==="
+echo "alias saludo echo desde-zsrc" > "$HOME/.zerosrc"
+O=$(run "saludo\n");  has ".zerosrc cargado" "desde-zsrc" "$(echo "$O" | tr '\n' ' ')"
+
 echo "=== Modo VFS (disco ZEROS, sin FUSE) ==="
 export ZEROS_NO_FUSE=1
 "$OLDPWD/fs/zeros_format" test.img 1M > /dev/null

@@ -36,6 +36,10 @@ int  shell_parse(char *line, char **args);
 int  shell_run_builtin(char **args);
 void shell_run_external(char **args);
 void shell_execute_line(char *line);
+void shell_run_rc(void);
+int  shell_alias_set(const char *name, const char *cmd);
+const char *shell_alias_lookup(const char *name);
+int  shell_alias_main(char **args);
 void shell_sigint_handler(int sig);
 
 /* Callback para leer una línea — el adaptador (readline/TUI) lo provee */

@@ -69,6 +69,9 @@ typedef struct {
     /* Estado del disco: out[0]=tamaño de bloque, out[1]=total,
      * out[2]=libres, out[3]=inodos libres. Host: statvfs del cwd. */
     int         (*df)           (void *ctx, uint64_t out[4]);
+
+    /* Cambia permisos (octal, 0777) preservando el tipo. */
+    int         (*chmod)        (void *ctx, const char *path, uint32_t mode);
 } vfs_ops_t;
 
 /* ── Estructura pública ──────────────────────────────────────
@@ -142,5 +145,9 @@ vfs_readdir(vfs_t *v, const char *p, int (*cb)(const char *name, void *u), void 
 static inline int
 vfs_df(vfs_t *v, uint64_t out[4])
 { return v->ops->df(v->ctx, out); }
+
+static inline int
+vfs_chmod(vfs_t *v, const char *p, uint32_t mode)
+{ return v->ops->chmod(v->ctx, p, mode); }
 
 #endif /* ZEROS_VFS_H */
