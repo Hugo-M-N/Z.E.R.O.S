@@ -20,6 +20,7 @@
 #include "editor.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 
 /* ══════════════════════════════════════════════════════════
@@ -36,7 +37,7 @@ const char *g_builtins[] = {
     "cd", "exit", "help", "shutdown", "clear", "pwd",
     "ls", "mkdir", "touch", "cat", "write", "rm", "stat", "edit", "cc",
     "echo", "df", "cp", "mv", "grep", "wc", "head", "tail",
-    "diff", "chmod", "source", "alias",
+    "diff", "chmod", "source", "alias", "more",
     NULL
 };
 
@@ -370,6 +371,57 @@ void shell_run_rc(void) {
         shell_execute_line(t);
     }
     free(buf);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * Pager — salida larga con pausas (para la consola VGA de 80×25)
+ *
+ * Reglas:
+ *   - Solo pagina si stdout es un tty (en pipelines y tests, no).
+ *   - Pausa cada (filas-1) líneas: "Enter continúa, q sale".
+ *   - El usuario pulsa q → pager_line devuelve 0 y el caller corta.
+ * ══════════════════════════════════════════════════════════ */
+
+static int pg_rows;    /* filas por página (0 = no paginar) */
+static int pg_count;   /* líneas impresas en la página actual */
+static int pg_skip;    /* usuario pulsó q: imprimir sin pausas hasta el final */
+
+int shell_stdout_is_tty(void) { return isatty(1); }
+
+int shell_terminal_rows(void) {
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) return ws.ws_row;
+    return 24;   /* fallback VGA */
+}
+
+void pager_begin(void) {
+    pg_count = 0;
+    pg_skip  = 0;
+    pg_rows  = shell_stdout_is_tty() ? shell_terminal_rows() - 1 : 0;
+}
+
+/* Devuelve 1 si se debe seguir imprimiendo, 0 si el usuario canceló */
+int pager_line(void) {
+    if (pg_skip) return 1;
+    if (pg_rows <= 0) return 1;
+    if (++pg_count < pg_rows) return 1;
+
+    pg_count = 0;
+    printf("\033[7m  Más (Enter continúa, q sale) \033[m");
+    fflush(stdout);
+    char resp[16] = {0};
+    if (fgets(resp, sizeof(resp), stdin) != NULL) {
+        char *t = resp;
+        while (*t == ' ' || *t == '\t') t++;
+        if (t[0] == 'q' || t[0] == 'Q') { pg_skip = 1; printf("\033[K\r"); return 1; }
+    }
+    printf("\033[K\r");   /* limpiar la línea del pager */
+    return 1;
+}
+
+void pager_end(void) {
+    printf("\033[K");   /* limpiar resto si quedó el indicador a medias */
+    fflush(stdout);
 }
 
 /* ══════════════════════════════════════════════════════════

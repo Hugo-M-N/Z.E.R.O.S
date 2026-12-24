@@ -42,6 +42,13 @@ const char *shell_alias_lookup(const char *name);
 int  shell_alias_main(char **args);
 void shell_sigint_handler(int sig);
 
+/* Pager (shell_core.c) — salida larga paginada */
+int  shell_stdout_is_tty(void);
+int  shell_terminal_rows(void);
+void pager_begin(void);
+int  pager_line(void);
+void pager_end(void);
+
 /* Callback para leer una línea — el adaptador (readline/TUI) lo provee */
 typedef char *(*shell_readline_fn)(const char *prompt);
 

@@ -102,41 +102,49 @@ static int builtin_shutdown(char **args) {
 
 static int builtin_help(char **args) {
     (void)args;
-    printf("\n  Z.E.R.O.S Shell v0.5\n");
-    printf("  ─────────────────────────────────────────\n");
-    printf("  cd [dir]              Cambia de directorio\n");
-    printf("  exit                  Sale de la shell\n");
-    printf("  shutdown              Apaga el sistema\n");
-    printf("  clear                 Limpia la pantalla\n");
-    printf("  help                  Muestra esta ayuda\n");
-    printf("  Tab                   Autocompleta\n");
-    printf("  ↑ ↓                   Historial\n");
-    printf("\n  Filesystem (%s):\n", g_vfs->is_host ? "host" : "ZEROS");
-    printf("  ls   [path]           Lista directorio\n");
-    printf("  pwd                   Ruta actual\n");
-    printf("  mkdir <path>          Crea directorio\n");
-    printf("  touch <path>          Crea archivo vacío\n");
-    printf("  cp    <o> <d>         Copia archivo\n");
-    printf("  mv    <o> <d>         Mueve archivo\n");
-    printf("  cat   <path>          Lee archivo\n");
-    printf("  write <path> <texto>  Escribe en archivo\n");
-    printf("  rm    <path>          Elimina archivo o dir vacío\n");
-    printf("  stat  <path>          Info del archivo\n");
-    printf("  df                    Estado del disco\n");
-    printf("  grep  [-i] [-n] pat [f...]  Busca en ficheros o stdin\n");
-    printf("  wc    [-l|-w|-c] [f...]     Cuenta líneas/palabras/caracteres\n");
-    printf("  head/tail [-n N] [f]  Primeras/últimas N líneas\n");
-    printf("  diff  <f1> <f2>       Diferencias línea a línea\n");
-    printf("  chmod <octal> <path>  Cambia permisos\n");
-    printf("  source <script>       Ejecuta un script línea a línea\n");
-    printf("  alias [n cmd]         Define/lista atajos\n");
-    printf("  edit  <path>          Abre el editor de texto\n");
-    printf("  echo  [-n] texto      Escribe por stdout\n");
-    printf("\n  Pipeline: cmd1 | cmd2     Redirección: > >> <\n");
-    printf("  Comodines: * ?            Historial persistente en ~/.zeros_history\n");
-    if (!g_vfs->is_host || g_fuse_mnt[0])
-        printf("  cc    <path.c> [-o s] Compila un archivo C con TCC\n");
-    printf("\n");
+    pager_begin();
+    int quit = 0;
+#define HL(s) do { printf("%s", s); if (!pager_line()) { quit = 1; } } while (0)
+    if (!quit) HL("\n  Z.E.R.O.S Shell v0.5\n");
+    if (!quit) HL("  ─────────────────────────────────────────\n");
+    if (!quit) HL("  cd [dir]              Cambia de directorio\n");
+    if (!quit) HL("  exit                  Sale de la shell\n");
+    if (!quit) HL("  shutdown              Apaga el sistema\n");
+    if (!quit) HL("  clear                 Limpia la pantalla\n");
+    if (!quit) HL("  help                  Muestra esta ayuda\n");
+    if (!quit) HL("  Tab                   Autocompleta\n");
+    if (!quit) HL("  ↑ ↓                   Historial\n");
+    if (!quit) {
+        printf("\n  Filesystem (%s):\n", g_vfs->is_host ? "host" : "ZEROS");
+        if (!pager_line()) quit = 1;
+    }
+    if (!quit) HL("  ls   [path]           Lista directorio\n");
+    if (!quit) HL("  pwd                   Ruta actual\n");
+    if (!quit) HL("  mkdir <path>          Crea directorio\n");
+    if (!quit) HL("  touch <path> [p2...]  Crea archivos vacíos\n");
+    if (!quit) HL("  cp    <o> <d>         Copia archivo\n");
+    if (!quit) HL("  mv    <o> <d>         Mueve archivo\n");
+    if (!quit) HL("  cat   <path>          Lee archivo\n");
+    if (!quit) HL("  write <path> <texto>  Escribe en archivo\n");
+    if (!quit) HL("  rm    <path>          Elimina archivo o dir vacío\n");
+    if (!quit) HL("  stat  <path>          Info del archivo\n");
+    if (!quit) HL("  df                    Estado del disco\n");
+    if (!quit) HL("  grep  [-i] [-n] pat [f...]  Busca en ficheros o stdin\n");
+    if (!quit) HL("  wc    [-l|-w|-c] [f...]     Cuenta líneas/palabras/caracteres\n");
+    if (!quit) HL("  head/tail [-n N] [f]  Primeras/últimas N líneas\n");
+    if (!quit) HL("  diff  <f1> <f2>       Diferencias línea a línea\n");
+    if (!quit) HL("  chmod <octal> <path>  Cambia permisos\n");
+    if (!quit) HL("  source <script>       Ejecuta un script línea a línea\n");
+    if (!quit) HL("  alias [n cmd]         Define/lista atajos\n");
+    if (!quit) HL("  more                  Pagina la entrada (q sale)\n");
+    if (!quit) HL("  edit  <path>          Abre el editor de texto\n");
+    if (!quit) HL("  echo  [-n] texto      Escribe por stdout\n");
+    if (!quit && (!g_vfs->is_host || g_fuse_mnt[0]))
+        HL("  cc    <path.c> [-o s] Compila un archivo C con TCC\n");
+    if (!quit) HL("\n  Pipeline: cmd1 | cmd2     Redirección: > >> <\n");
+    if (!quit) HL("  Comodines: * ?            Historial persistente en ~/.zeros_history\n");
+    pager_end();
+#undef HL
     return 1;
 }
 
@@ -783,6 +791,57 @@ static int builtin_source(char **args) {
 }
 
 /* ══════════════════════════════════════════════════════════
+ * more — pagina la entrada (fichero o stdin) para consolas de 80×25
+ *
+ * Las pausas leen de /dev/tty (no del stdin del pipeline), así que
+ * "df | more" y "help | more" funcionan. q + Enter corta.
+ * Si stdout no es tty (pipeline), imprime todo sin pausas.
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_more(char **args) {
+    uint32_t len = 0;
+    uint8_t *buf;
+    if (args[1]) {
+        buf = vfs_read_file(g_vfs, args[1], &len);
+        if (!buf) { fprintf(stderr, "more: no se puede leer '%s'\n", args[1]); return 1; }
+    } else {
+        buf = read_stdin_all(&len);
+    }
+
+    FILE *tty = fopen("/dev/tty", "r");   /* teclas de pausa fuera del pipeline */
+
+    int rows = shell_stdout_is_tty() ? shell_terminal_rows() - 1 : 0;
+    int count = 0, skip = 0;
+    const char *p = (const char *)buf, *end = p + len;
+
+    while (p < end) {
+        const char *eol = memchr(p, '\n', (size_t)(end - p));
+        size_t ll = eol ? (size_t)(eol - p) + 1 : (size_t)(end - p);
+        fwrite(p, 1, ll, stdout);
+        p += ll;
+
+        if (rows > 0 && !skip && ++count >= rows) {
+            count = 0;
+            printf("\033[7m  Más (Enter continúa, q sale) \033[m");
+            fflush(stdout);
+            char resp[16] = {0};
+            if (tty && fgets(resp, sizeof(resp), tty) != NULL) {
+                char *t = resp;
+                while (*t == ' ' || *t == '\t') t++;
+                if (t[0] == 'q' || t[0] == 'Q') skip = 1;
+            } else {
+                skip = 1;   /* sin tty disponible: no pausar más */
+            }
+            printf("\033[K\r");
+        }
+    }
+    fflush(stdout);
+    free(buf);
+    if (tty) fclose(tty);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
  * Despachador de built-ins
  * ══════════════════════════════════════════════════════════ */
 
@@ -814,5 +873,6 @@ int shell_run_builtin(char **args) {
     if (strcmp(args[0], "chmod")    == 0) return builtin_chmod(args);
     if (strcmp(args[0], "source")   == 0) return builtin_source(args);
     if (strcmp(args[0], "alias")    == 0) return shell_alias_main(args);
+    if (strcmp(args[0], "more")     == 0) return builtin_more(args);
     return 0;
 }
