@@ -16,6 +16,19 @@
 /* ── Utilidades ──────────────────────────────────────────── */
 
 static void get_disk_free(char *buf, size_t len, const char *path) {
+    /* Con disco ZEROS: el superbloque (vfs_df) es la verdad;
+     * statvfs(".") en el FUSE daría el disco del host. */
+    uint64_t o[4];
+    if (g_vfs && !g_vfs->is_host && vfs_df(g_vfs, o) == 0) {
+        uint64_t free_bytes = o[2] * o[0];
+        if (free_bytes >= 1024 * 1024 * 1024)
+            snprintf(buf, len, "%.1fGB", (double)free_bytes / (1024*1024*1024));
+        else if (free_bytes >= 1024 * 1024)
+            snprintf(buf, len, "%.1fMB", (double)free_bytes / (1024*1024));
+        else
+            snprintf(buf, len, "%.1fKB", (double)free_bytes / 1024);
+        return;
+    }
     struct statvfs st;
     if (statvfs(path, &st) == 0) {
         uint64_t free_bytes = st.f_bavail * st.f_frsize;

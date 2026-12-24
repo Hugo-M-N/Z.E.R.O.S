@@ -653,18 +653,24 @@ static void editor_find_next(EditorState *e, const char *query, int dir) {
     if (!query[0] || e->nlines == 0) return;
     int qlen = (int)strlen(query);
 
-    for (int i = 1; i <= e->nlines; i++) {
-        int row = ((e->cy + dir * i) % e->nlines + e->nlines) % e->nlines;
+    /* step 0 = la fila del cursor (match en la misma línea posible);
+     * los siguientes pasos recorren el resto circularmente. */
+    for (int step = 0; step <= e->nlines; step++) {
+        int row = ((e->cy + dir * step) % e->nlines + e->nlines) % e->nlines;
         Line *l = &e->lines[row];
         char *found = NULL;
 
         if (dir > 0) {
-            /* Adelante: buscar desde col 0 en filas siguientes */
-            found = (l->len >= qlen) ? strstr(l->data, query) : NULL;
+            /* Adelante: en la fila del cursor desde cx+1; en el resto, desde 0 */
+            int from = (step == 0) ? e->cx + 1 : 0;
+            if (from >= 0 && from <= l->len && l->len - from >= qlen)
+                found = strstr(l->data + from, query);
         } else {
-            /* Atrás: última ocurrencia de la línea */
-            for (int c = l->len - qlen; c >= 0; c--) {
-                if (strncmp(l->data + c, query, qlen) == 0) {
+            /* Atrás: en la fila del cursor solo matches ANTES del cursor;
+             * en el resto, última ocurrencia de la línea */
+            int limit = (step == 0) ? e->cx : l->len;
+            for (int c = limit - qlen; c >= 0; c--) {
+                if (c + qlen <= l->len && strncmp(l->data + c, query, qlen) == 0) {
                     found = l->data + c;
                     break;
                 }
