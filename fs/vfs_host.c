@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 
 /* ── Estado interno ──────────────────────────────────────── */
@@ -166,6 +167,34 @@ static char *h_path_complete(void *ctx, const char *text, int state) {
     return NULL;
 }
 
+static int h_readdir(void *ctx, const char *path,
+                     int (*cb)(const char *name, void *u), void *u) {
+    (void)ctx;
+    DIR *d = opendir((path && path[0]) ? path : ".");
+    if (!d) return -1;
+
+    struct dirent *entry;
+    while ((entry = readdir(d)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0) continue;
+        if (cb(entry->d_name, u) != 0) break;
+    }
+    closedir(d);
+    return 0;
+}
+
+/* out[0]=block_size, out[1]=total, out[2]=libres, out[3]=inodos libres */
+static int h_df(void *ctx, uint64_t out[4]) {
+    (void)ctx;
+    struct statvfs st;
+    if (statvfs(".", &st) < 0) { perror("zeros: df"); return -1; }
+    out[0] = st.f_frsize;
+    out[1] = st.f_blocks;
+    out[2] = st.f_bfree;
+    out[3] = st.f_favail;
+    return 0;
+}
+
 /* ── Vtable ──────────────────────────────────────────────── */
 
 static const vfs_ops_t host_ops = {
@@ -181,6 +210,8 @@ static const vfs_ops_t host_ops = {
     .rm            = h_rm,
     .read_file     = h_read_file,
     .path_complete = h_path_complete,
+    .readdir       = h_readdir,
+    .df            = h_df,
 };
 
 /* ── Constructor ─────────────────────────────────────────── */

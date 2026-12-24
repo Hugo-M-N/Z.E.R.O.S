@@ -515,28 +515,36 @@ int zeros_cd(zeros_mount_t *mnt, const char *path) {
 
     mnt->cwd_ino = ino;
 
-    /* Actualizamos cwd_path */
+    /* cwd_path: normalización real (resuelve . y .., sin duplicar barras).
+     * Rutas absolutas parten de "/", relativas del cwd actual. */
+    char base[1024];
     if (target[0] == '/') {
-        strncpy(mnt->cwd_path, target, sizeof(mnt->cwd_path) - 1);
-        mnt->cwd_path[sizeof(mnt->cwd_path) - 1] = '\0';
-    } else if (strcmp(target, "..") == 0) {
-        char *slash = strrchr(mnt->cwd_path, '/');
-        if (slash && slash != mnt->cwd_path)
-            *slash = '\0';
-        else
-            strcpy(mnt->cwd_path, "/");
+        base[0] = '\0';
     } else {
-        /* Ruta relativa: añadir componente */
-        size_t len = strlen(mnt->cwd_path);
-        if (mnt->cwd_path[len - 1] != '/')
-            strncat(mnt->cwd_path, "/", sizeof(mnt->cwd_path) - len - 1);
-        strncat(mnt->cwd_path, target, sizeof(mnt->cwd_path) - strlen(mnt->cwd_path) - 1);
+        snprintf(base, sizeof(base), "%s", mnt->cwd_path);
     }
-    /* Normalizar trailing slash */
-    size_t l = strlen(mnt->cwd_path);
-    if (l > 1 && mnt->cwd_path[l - 1] == '/')
-        mnt->cwd_path[l - 1] = '\0';
 
+    char tmp[1024];
+    strncpy(tmp, target, sizeof(tmp) - 1);
+    tmp[sizeof(tmp) - 1] = '\0';
+
+    char norm[1024] = "";       /* componentes acumulados, con '/' inicial */
+    char *tok = strtok(tmp, "/");
+    while (tok) {
+        if (strcmp(tok, ".") == 0) {
+            /* no-op */
+        } else if (strcmp(tok, "..") == 0) {
+            char *slash = strrchr(norm, '/');
+            if (slash) *slash = '\0';      /* pop; en root norm queda vacío */
+        } else if (strlen(norm) + strlen(tok) + 2 < sizeof(norm)) {
+            strcat(norm, "/");
+            strcat(norm, tok);
+        }
+        tok = strtok(NULL, "/");
+    }
+
+    snprintf(mnt->cwd_path, sizeof(mnt->cwd_path), "%s",
+             norm[0] ? norm : "/");
     return 0;
 }
 
@@ -1075,6 +1083,16 @@ int zeros_readdir(zeros_mount_t *mnt, const char *path,
             }
         }
     }
+    return 0;
+}
+
+/* ── Estado del disco (para df) ──────────────────────────── */
+
+int zeros_df(zeros_mount_t *mnt, uint64_t out[4]) {
+    out[0] = ZEROS_BLOCK_SIZE;
+    out[1] = mnt->sb.total_blocks;
+    out[2] = mnt->sb.free_blocks;
+    out[3] = mnt->sb.free_inodes;
     return 0;
 }
 

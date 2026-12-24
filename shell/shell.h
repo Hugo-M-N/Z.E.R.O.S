@@ -35,6 +35,7 @@ extern const char *g_builtins[];
 int  shell_parse(char *line, char **args);
 int  shell_run_builtin(char **args);
 void shell_run_external(char **args);
+void shell_execute_line(char *line);
 void shell_sigint_handler(int sig);
 
 /* Callback para leer una línea — el adaptador (readline/TUI) lo provee */

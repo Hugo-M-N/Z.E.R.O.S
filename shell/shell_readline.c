@@ -144,19 +144,41 @@ static void readline_sigint_handler(int sig) {
  * ══════════════════════════════════════════════════════════ */
 
 static char *readline_wrapper(const char *prompt) {
-    return readline(prompt);
+    char *line = readline(prompt);
+    if (line && line[0]) add_history(line);   /* ↑↓ necesita esto explícito */
+    return line;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * Historial persistente (~/.zeros_history)
+ * ══════════════════════════════════════════════════════════ */
+
+static char g_hist_file[512] = "";
+
+static void save_history_atexit(void) {
+    if (g_hist_file[0]) write_history(g_hist_file);
 }
 
 /* ══════════════════════════════════════════════════════════
  * shell_readline_run — Punto de entrada del adaptador
  *
- * Configura readline, señales y lanza el REPL genérico.
+ * Configura readline, señales, historial y lanza el REPL genérico.
  * ══════════════════════════════════════════════════════════ */
 
 void shell_readline_run(void) {
     signal(SIGINT, readline_sigint_handler);
     rl_catch_signals = 0;
     rl_attempted_completion_function = zeros_completion;
+
+    /* Historial persistente: se carga al empezar y se guarda al salir
+     * (exit builtin y EOF pasan por atexit). */
+    const char *home = getenv("HOME");
+    if (home && home[0]) {
+        snprintf(g_hist_file, sizeof(g_hist_file), "%s/.zeros_history", home);
+        read_history(g_hist_file);   /* silencioso si aún no existe */
+        using_history();
+        atexit(save_history_atexit);
+    }
 
     shell_repl(readline_wrapper);
 }

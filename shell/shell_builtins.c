@@ -13,11 +13,24 @@
 
 #include "shell.h"
 #include "editor.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>
 #include <sys/reboot.h>
 #include <time.h>
+
+/* Búsqueda de subcadena POSIX (memmem es GNU y no está disponible con
+ * _POSIX_C_SOURCE estricto). needle vacío = match inmediato. */
+static const void *memfind(const char *hay, size_t hl,
+                           const char *needle, size_t nl) {
+    if (nl == 0) return hay;
+    if (nl > hl) return NULL;
+    for (size_t k = 0; k + nl <= hl; k++)
+        if (hay[k] == needle[0] && memcmp(hay + k, needle, nl) == 0)
+            return hay + k;
+    return NULL;
+}
 
 /* ══════════════════════════════════════════════════════════
  * cd
@@ -100,13 +113,23 @@ static int builtin_help(char **args) {
     printf("  ↑ ↓                   Historial\n");
     printf("\n  Filesystem (%s):\n", g_vfs->is_host ? "host" : "ZEROS");
     printf("  ls   [path]           Lista directorio\n");
+    printf("  pwd                   Ruta actual\n");
     printf("  mkdir <path>          Crea directorio\n");
     printf("  touch <path>          Crea archivo vacío\n");
+    printf("  cp    <o> <d>         Copia archivo\n");
+    printf("  mv    <o> <d>         Mueve archivo\n");
     printf("  cat   <path>          Lee archivo\n");
     printf("  write <path> <texto>  Escribe en archivo\n");
     printf("  rm    <path>          Elimina archivo o dir vacío\n");
     printf("  stat  <path>          Info del archivo\n");
+    printf("  df                    Estado del disco\n");
+    printf("  grep  [-i] [-n] pat [f...]  Busca en ficheros o stdin\n");
+    printf("  wc    [-l|-w|-c] [f...]     Cuenta líneas/palabras/caracteres\n");
+    printf("  head/tail [-n N] [f]  Primeras/últimas N líneas\n");
     printf("  edit  <path>          Abre el editor de texto\n");
+    printf("  echo  [-n] texto      Escribe por stdout\n");
+    printf("\n  Pipeline: cmd1 | cmd2     Redirección: > >> <\n");
+    printf("  Comodines: * ?            Historial persistente en ~/.zeros_history\n");
     if (!g_vfs->is_host || g_fuse_mnt[0])
         printf("  cc    <path.c> [-o s] Compila un archivo C con TCC\n");
     printf("\n");
@@ -129,8 +152,9 @@ static int builtin_mkdir(char **args) {
 }
 
 static int builtin_touch(char **args) {
-    if (!args[1]) { fprintf(stderr, "uso: touch <path>\n"); return 1; }
-    vfs_touch(g_vfs, args[1]);
+    if (!args[1]) { fprintf(stderr, "uso: touch <path> [path2...]\n"); return 1; }
+    for (int i = 1; args[i]; i++)
+        vfs_touch(g_vfs, args[i]);
     return 1;
 }
 
@@ -293,6 +317,318 @@ static int builtin_cc(char **args) {
 }
 
 /* ══════════════════════════════════════════════════════════
+ * pwd — ruta actual (sin el prefijo del FUSE, como el prompt)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_pwd(char **args) {
+    (void)args;
+    const char *cwd = vfs_pwd(g_vfs);
+    if (g_fuse_mnt[0] && strncmp(cwd, g_fuse_mnt, strlen(g_fuse_mnt)) == 0) {
+        cwd += strlen(g_fuse_mnt);
+        if (*cwd == '\0') cwd = "/";
+    }
+    printf("%s\n", cwd);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * echo — escribe por stdout (compone con | y >)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_echo(char **args) {
+    int i = 1, nl = 1;
+    if (args[i] && strcmp(args[i], "-n") == 0) { nl = 0; i++; }
+    for (; args[i]; i++) {
+        if (i > 1 + !nl) printf(" ");
+        printf("%s", args[i]);
+    }
+    if (nl) printf("\n");
+    fflush(stdout);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * df — estado del disco (del superbloque en ZEROS, statvfs en host)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_df(char **args) {
+    (void)args;
+    uint64_t o[4];
+    if (vfs_df(g_vfs, o) != 0) return 1;
+
+    uint64_t total_b = o[1] * o[0], free_b = o[2] * o[0];
+    double pct = total_b ? 100.0 * free_b / total_b : 0.0;
+    printf("  tamaño      : %llu MiB (%llu bloques de %llu B)\n",
+           (unsigned long long)(total_b >> 20),
+           (unsigned long long)o[1], (unsigned long long)o[0]);
+    printf("  libres      : %llu MiB (%.1f%%)\n",
+           (unsigned long long)(free_b >> 20), pct);
+    printf("  inodos libres: %llu\n", (unsigned long long)o[3]);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * cp / mv — copiar y mover archivos (via read_file + write_file)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_cp(char **args) {
+    if (!args[1] || !args[2]) { fprintf(stderr, "uso: cp <origen> <destino>\n"); return 1; }
+    uint32_t len;
+    uint8_t *d = vfs_read_file(g_vfs, args[1], &len);
+    if (!d) {
+        fprintf(stderr, "cp: no se puede leer '%s' (¿existe? ¿es un directorio?)\n", args[1]);
+        return 1;
+    }
+    int r = vfs_write_file(g_vfs, args[2], d, len);
+    free(d);
+    if (r != 0) { fprintf(stderr, "cp: no se puede escribir '%s'\n", args[2]); return 1; }
+    return 1;
+}
+
+static int builtin_mv(char **args) {
+    if (!args[1] || !args[2]) { fprintf(stderr, "uso: mv <origen> <destino>\n"); return 1; }
+    uint32_t len;
+    uint8_t *d = vfs_read_file(g_vfs, args[1], &len);
+    if (!d) {
+        fprintf(stderr, "mv: no se puede leer '%s' (¿existe? ¿es un directorio?)\n", args[1]);
+        return 1;
+    }
+    int r = vfs_write_file(g_vfs, args[2], d, len);
+    free(d);
+    if (r != 0) { fprintf(stderr, "mv: no se puede escribir '%s'\n", args[2]); return 1; }
+    vfs_rm(g_vfs, args[1]);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * Fuente de datos común para grep/wc/head/tail:
+ * fichero del VFS o stdin (que en un pipeline ya es un temporal)
+ * ══════════════════════════════════════════════════════════ */
+
+static uint8_t *read_stdin_all(uint32_t *out_len) {
+    size_t cap = 8192, n = 0;
+    uint8_t *buf = malloc(cap);
+    if (!buf) return NULL;
+    ssize_t r;
+    while ((r = read(0, buf + n, cap - n)) > 0) {
+        n += (size_t)r;
+        if (n == cap) {
+            cap *= 2;
+            uint8_t *nb = realloc(buf, cap);
+            if (!nb) { free(buf); return NULL; }
+            buf = nb;
+        }
+    }
+    *out_len = (uint32_t)n;
+    return buf;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * grep [-i] [-n] patrón [fichero...]
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_grep(char **args) {
+    int ignore_case = 0, show_num = 0;
+    int i = 1;
+    for (; args[i] && args[i][0] == '-' && args[i][1]; i++) {
+        for (char *p = args[i] + 1; *p; p++) {
+            if (*p == 'i') ignore_case = 1;
+            else if (*p == 'n') show_num = 1;
+            else { fprintf(stderr, "grep: opción -%c desconocida\n", *p); return 1; }
+        }
+    }
+    if (!args[i]) { fprintf(stderr, "uso: grep [-i] [-n] patrón [fichero...]\n"); return 1; }
+
+    const char *pattern = args[i];
+    size_t patlen = strlen(pattern);
+    char patlow[256] = "";
+    if (ignore_case) {
+        strncpy(patlow, pattern, sizeof(patlow) - 1);
+        for (char *p = patlow; *p; p++) *p = (char)tolower((unsigned char)*p);
+    }
+
+    /* ¿cuántos ficheros hay tras el patrón? (para etiquetar) */
+    int nfiles = 0;
+    for (int j = i + 1; args[j]; j++) nfiles++;
+
+    int start = i + 1;
+    int found_any = 0;
+    do {
+        uint32_t len = 0;
+        uint8_t *buf;
+        const char *label = args[start] ? args[start] : NULL;
+        if (args[start]) {
+            buf = vfs_read_file(g_vfs, args[start], &len);
+            if (!buf) {
+                fprintf(stderr, "grep: no se puede leer '%s'\n", args[start]);
+                start++; continue;
+            }
+        } else {
+            buf = read_stdin_all(&len);
+        }
+        start++;
+
+        uint32_t lineno = 0;
+        const char *p = (const char *)buf, *end = p + len;
+        while (p < end) {
+            const char *eol = memchr(p, '\n', (size_t)(end - p));
+            size_t ll = eol ? (size_t)(eol - p) : (size_t)(end - p);
+            lineno++;
+
+            int match = 0;
+            if (ignore_case) {
+                char low[2048];
+                size_t cl = ll < sizeof(low) - 1 ? ll : sizeof(low) - 1;
+                for (size_t k = 0; k < cl; k++)
+                    low[k] = (char)tolower((unsigned char)p[k]);
+                low[cl] = '\0';
+                match = strstr(low, patlow) != NULL;
+            } else {
+                match = memfind(p, ll, pattern, patlen) != NULL;
+            }
+            if (match) {
+                found_any = 1;
+                if (nfiles > 1) printf("%s:", label);
+                if (show_num) printf("%u:", lineno);
+                printf("%.*s\n", (int)ll, p);
+            }
+            p += ll + (eol ? 1 : 0);
+        }
+        free(buf);
+    } while (args[start]);
+
+    (void)found_any;
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * wc [-l | -w | -c] [fichero...] (stdin si no hay ficheros)
+ * ══════════════════════════════════════════════════════════ */
+
+static void wc_count(const uint8_t *buf, uint32_t len,
+                     uint32_t *lines, uint32_t *words, uint32_t *chars) {
+    uint32_t l = 0, w = 0, c = len;
+    int in_word = 0;
+    for (uint32_t k = 0; k < len; k++) {
+        if (buf[k] == '\n') l++;
+        if (buf[k] == ' ' || buf[k] == '\t' || buf[k] == '\n' || buf[k] == '\r') in_word = 0;
+        else if (!in_word) { in_word = 1; w++; }
+    }
+    *lines = l; *words = w; *chars = c;
+}
+
+static int builtin_wc(char **args) {
+    int fl = 0, fw = 0, fc = 0;
+    int i = 1;
+    for (; args[i] && args[i][0] == '-' && args[i][1]; i++) {
+        for (char *p = args[i] + 1; *p; p++) {
+            if (*p == 'l') fl = 1;
+            else if (*p == 'w') fw = 1;
+            else if (*p == 'c') fc = 1;
+            else { fprintf(stderr, "wc: opción -%c desconocida\n", *p); return 1; }
+        }
+    }
+    if (!fl && !fw && !fc) fl = fw = fc = 1;
+
+    int start = i;
+    do {
+        uint32_t len = 0;
+        uint8_t *buf;
+        const char *label = args[start] ? args[start] : NULL;
+        if (args[start]) {
+            buf = vfs_read_file(g_vfs, args[start], &len);
+            if (!buf) { fprintf(stderr, "wc: no se puede leer '%s'\n", args[start]); start++; continue; }
+        } else {
+            buf = read_stdin_all(&len);
+        }
+        start++;
+
+        uint32_t l, w, c;
+        wc_count(buf, len, &l, &w, &c);
+        if (fl) printf("%8u ", l);
+        if (fw) printf("%8u ", w);
+        if (fc) printf("%8u ", c);
+        if (label) printf("%s", label);
+        printf("\n");
+        free(buf);
+    } while (args[start]);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * head [-n N] y tail [-n N] [fichero] (stdin si no hay fichero)
+ * ══════════════════════════════════════════════════════════ */
+
+static int builtin_head(char **args) {
+    int n = 10, i = 1;
+    for (; args[i] && args[i][0] == '-' && args[i][1]; i++) {
+        if (strncmp(args[i], "-n", 2) == 0) {
+            if (args[i][2]) n = atoi(args[i] + 2);
+            else if (args[i + 1]) n = atoi(args[++i]);
+        } else {
+            fprintf(stderr, "head: opción '%s' desconocida\n", args[i]); return 1;
+        }
+    }
+    if (n < 0) n = 0;
+
+    uint32_t len = 0;
+    uint8_t *buf;
+    if (args[i]) buf = vfs_read_file(g_vfs, args[i], &len);
+    else buf = read_stdin_all(&len);
+    if (!buf) { fprintf(stderr, "head: no se puede leer la fuente\n"); return 1; }
+
+    uint32_t shown = 0;
+    const char *p = (const char *)buf, *end = p + len;
+    while (p < end && shown < (uint32_t)n) {
+        const char *eol = memchr(p, '\n', (size_t)(end - p));
+        size_t ll = eol ? (size_t)(eol - p) + 1 : (size_t)(end - p);
+        fwrite(p, 1, ll, stdout);
+        p += ll;
+        shown++;
+    }
+    fflush(stdout);
+    free(buf);
+    return 1;
+}
+
+static int builtin_tail(char **args) {
+    int n = 10, i = 1;
+    for (; args[i] && args[i][0] == '-' && args[i][1]; i++) {
+        if (strncmp(args[i], "-n", 2) == 0) {
+            if (args[i][2]) n = atoi(args[i] + 2);
+            else if (args[i + 1]) n = atoi(args[++i]);
+        } else {
+            fprintf(stderr, "tail: opción '%s' desconocida\n", args[i]); return 1;
+        }
+    }
+    if (n < 0) n = 0;
+
+    uint32_t len = 0;
+    uint8_t *buf;
+    if (args[i]) buf = vfs_read_file(g_vfs, args[i], &len);
+    else buf = read_stdin_all(&len);
+    if (!buf) { fprintf(stderr, "tail: no se puede leer la fuente\n"); return 1; }
+
+    /* contar líneas y situar el inicio de las últimas n */
+    uint32_t total = 0;
+    for (uint32_t k = 0; k < len; k++) if (buf[k] == '\n') total++;
+    uint32_t skip = total > (uint32_t)n ? total - (uint32_t)n : 0;
+
+    uint32_t lineno = 0, printed = 0;
+    const char *p = (const char *)buf, *end = p + len;
+    while (p < end) {
+        const char *eol = memchr(p, '\n', (size_t)(end - p));
+        size_t ll = eol ? (size_t)(eol - p) + 1 : (size_t)(end - p);
+        if (lineno >= skip) { fwrite(p, 1, ll, stdout); printed++; if (printed >= (uint32_t)n) break; }
+        p += ll;
+        lineno++;
+    }
+    fflush(stdout);
+    free(buf);
+    return 1;
+}
+
+/* ══════════════════════════════════════════════════════════
  * Despachador de built-ins
  * ══════════════════════════════════════════════════════════ */
 
@@ -302,6 +638,7 @@ int shell_run_builtin(char **args) {
     if (strcmp(args[0], "help")     == 0) return builtin_help(args);
     if (strcmp(args[0], "shutdown") == 0) return builtin_shutdown(args);
     if (strcmp(args[0], "clear")    == 0) return builtin_clear(args);
+    if (strcmp(args[0], "pwd")      == 0) return builtin_pwd(args);
     if (strcmp(args[0], "ls")       == 0) return builtin_ls(args);
     if (strcmp(args[0], "mkdir")    == 0) return builtin_mkdir(args);
     if (strcmp(args[0], "touch")    == 0) return builtin_touch(args);
@@ -311,5 +648,13 @@ int shell_run_builtin(char **args) {
     if (strcmp(args[0], "stat")     == 0) return builtin_stat(args);
     if (strcmp(args[0], "edit")     == 0) return builtin_edit(args);
     if (strcmp(args[0], "cc")       == 0) return builtin_cc(args);
+    if (strcmp(args[0], "echo")     == 0) return builtin_echo(args);
+    if (strcmp(args[0], "df")       == 0) return builtin_df(args);
+    if (strcmp(args[0], "cp")       == 0) return builtin_cp(args);
+    if (strcmp(args[0], "mv")       == 0) return builtin_mv(args);
+    if (strcmp(args[0], "grep")     == 0) return builtin_grep(args);
+    if (strcmp(args[0], "wc")       == 0) return builtin_wc(args);
+    if (strcmp(args[0], "head")     == 0) return builtin_head(args);
+    if (strcmp(args[0], "tail")     == 0) return builtin_tail(args);
     return 0;
 }

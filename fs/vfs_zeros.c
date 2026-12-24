@@ -13,6 +13,7 @@
 #include "vfs.h"
 #include "zeros_mount.h"
 #include <stdlib.h>
+#include <string.h>
 
 /* ── Operaciones ─────────────────────────────────────────── */
 
@@ -38,6 +39,26 @@ static char *z_path_complete(void *ctx, const char *t, int s) {
     return zeros_path_complete((zeros_mount_t *)ctx, t, s);
 }
 
+/* cb de adaptación: zeros_readdir pasa (name, ino, type, u); el VFS
+ * solo necesita el nombre. Se saltan "." y ".." (contrato del VFS). */
+typedef struct { int (*cb)(const char *name, void *u); void *u; } z_rd_wrap;
+static int z_rd_cb(const char *name, uint32_t ino, uint32_t type, void *u) {
+    (void)ino; (void)type;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return 0;
+    z_rd_wrap *w = (z_rd_wrap *)u;
+    return w->cb(name, w->u);
+}
+
+static int z_readdir(void *ctx, const char *p,
+                     int (*cb)(const char *name, void *u), void *u) {
+    z_rd_wrap w = { cb, u };
+    return zeros_readdir((zeros_mount_t *)ctx, p, z_rd_cb, &w);
+}
+
+static int z_df(void *ctx, uint64_t out[4]) {
+    return zeros_df((zeros_mount_t *)ctx, out);
+}
+
 /* ── Vtable ──────────────────────────────────────────────── */
 
 static const vfs_ops_t zeros_ops = {
@@ -53,6 +74,8 @@ static const vfs_ops_t zeros_ops = {
     .rm            = z_rm,
     .read_file     = z_read_file,
     .path_complete = z_path_complete,
+    .readdir       = z_readdir,
+    .df            = z_df,
 };
 
 /* ── Constructor ─────────────────────────────────────────── */

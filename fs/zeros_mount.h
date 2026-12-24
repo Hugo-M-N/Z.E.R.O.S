@@ -79,4 +79,9 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
                      const void *data, uint32_t len);
 int zeros_rm(zeros_mount_t *mnt, const char *path);
 
+/* ── Estado del disco (para df) ──────────────────────────
+ * out[0]=tamaño de bloque, out[1]=bloques totales,
+ * out[2]=bloques libres, out[3]=inodos libres. */
+int zeros_df(zeros_mount_t *mnt, uint64_t out[4]);
+
 #endif /* ZEROS_MOUNT_H */

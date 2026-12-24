@@ -55,7 +55,7 @@ int main(int argc, char *argv[]) {
         g_vfs = vfs_open_zeros(disk_path);
         if (!g_vfs) return 1;
 
-        if (fuse_try_mount(disk_path) == 0) {
+        if (!getenv("ZEROS_NO_FUSE") && fuse_try_mount(disk_path) == 0) {
             if (!tui_mode) {
                 printf("Z.E.R.O.S Shell v0.5 — disco '%s' montado (FUSE en %s)\n",
                        disk_path, g_fuse_mnt);

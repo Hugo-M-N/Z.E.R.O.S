@@ -58,6 +58,17 @@ typedef struct {
 
     /* Autocompletado para readline — devuelve NULL para usar el default del host */
     char       *(*path_complete)(void *ctx, const char *text, int state);
+
+    /* Itera las entradas de un directorio (para globbing).
+     * cb se llama por cada entrada (sin "." ni ".."); devolver ≠0 corta.
+     * Devuelve 0 si ok, -1 si path no existe o no es directorio. */
+    int         (*readdir)      (void *ctx, const char *path,
+                                 int (*cb)(const char *name, void *userdata),
+                                 void *userdata);
+
+    /* Estado del disco: out[0]=tamaño de bloque, out[1]=total,
+     * out[2]=libres, out[3]=inodos libres. Host: statvfs del cwd. */
+    int         (*df)           (void *ctx, uint64_t out[4]);
 } vfs_ops_t;
 
 /* ── Estructura pública ──────────────────────────────────────
@@ -123,5 +134,13 @@ vfs_read_file(vfs_t *v, const char *p, uint32_t *l)
 static inline char *
 vfs_path_complete(vfs_t *v, const char *t, int s)
 { return v->ops->path_complete(v->ctx, t, s); }
+
+static inline int
+vfs_readdir(vfs_t *v, const char *p, int (*cb)(const char *name, void *u), void *u)
+{ return v->ops->readdir(v->ctx, p, cb, u); }
+
+static inline int
+vfs_df(vfs_t *v, uint64_t out[4])
+{ return v->ops->df(v->ctx, out); }
 
 #endif /* ZEROS_VFS_H */
