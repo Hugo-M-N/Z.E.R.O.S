@@ -27,12 +27,13 @@ done
 KVM="-enable-kvm"
 GUI="-display gtk"
 SERIAL=""
+CONSOLE="console=tty0 quiet"
 
 for arg in "$@"; do
     case "$arg" in
         --no-kvm)     KVM="" ;;
         --gui)        GUI="-display gtk" ;;
-        --nographic)  GUI="-display none"; SERIAL="-serial mon:stdio" ;;
+        --nographic)  GUI="-display none"; SERIAL="-serial mon:stdio"; CONSOLE="console=ttyS0 quiet" ;;
         --help|-h)
             echo "Uso: $0 [--no-kvm] [--gui] [--nographic]"
             echo ""
@@ -48,7 +49,7 @@ done
 QEMU_ARGS=()
 QEMU_ARGS+=(-kernel "$KERNEL")
 QEMU_ARGS+=(-initrd "$INITRAMFS")
-QEMU_ARGS+=(-append "console=tty0 quiet")
+QEMU_ARGS+=(-append "$CONSOLE")
 QEMU_ARGS+=(-m 256M)
 QEMU_ARGS+=(-k es)
 

@@ -61,19 +61,11 @@ int main(int argc, char *argv[]) {
         g_vfs = vfs_open_zeros(disk_path);
         if (!g_vfs) return 1;
 
-        if (!getenv("ZEROS_NO_FUSE") && fuse_try_mount(disk_path) == 0) {
-            if (!tui_mode) {
-                printf("Z.E.R.O.S Shell v0.5 — disco '%s' montado (FUSE en %s)\n",
-                       disk_path, g_fuse_mnt);
-            }
-            chdir(g_fuse_mnt);
-            vfs_destroy(g_vfs);
-            g_vfs = vfs_open_host();
-        } else {
-            if (!tui_mode) {
-                printf("Z.E.R.O.S Shell v0.5 — disco '%s' (sin FUSE, exec via /tmp)\n",
-                       disk_path);
-            }
+        /* Modo disco = VFS DIRECTO: las rutas absolutas son las del disco.
+         * El FUSE+chdir se descartó: las rutas absolutas escapaban al
+         * initramfs (ls /doc no veía el disco — semántica rota). */
+        if (!tui_mode) {
+            printf("Z.E.R.O.S Shell v0.5 — disco '%s' (VFS directo)\n", disk_path);
         }
     } else {
         g_vfs = vfs_open_host();

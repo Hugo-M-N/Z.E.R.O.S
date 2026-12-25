@@ -319,6 +319,20 @@ int main(void) {
     }
     printf("  Red: subiendo en segundo plano...\n");
 
+    /* ── Fuente 8×8 → la consola VGA pasa de 80×25 a 80×50 ── */
+    {
+        pid_t pid = fork();
+        if (pid == 0) {
+            char *sf_argv[] = { "/bin/setfont", "-C", "/dev/tty0",
+                                "/share/fonts/consolefont.psfu", NULL };
+            char *sf_envp[] = { NULL };
+            execve("/bin/busybox", sf_argv, sf_envp);
+            _exit(1);
+        }
+        if (pid > 0) waitpid(pid, NULL, 0);
+        printf("  Fuente 8px cargada: consola 80x50.\n");
+    }
+
     printf("  Lanzando shell...\n\n");
 
     /* ── Lanzar la shell en bucle ────────────────────────────

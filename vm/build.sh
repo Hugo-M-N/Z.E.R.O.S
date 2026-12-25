@@ -240,7 +240,7 @@ echo "==> Creando symlinks de BusyBox..."
 for tool in sh ash make find grep sed awk cut sort uniq \
             head tail wc diff cp mv ln chmod echo printf \
             sleep true false test uname dmesg loadkmap \
-            ifconfig route ping wget fbset; do
+            ifconfig route ping wget fbset stty ls clear; do
     if "$BUSYBOX_BIN" --list 2>/dev/null | grep -qx "$tool"; then
         ln -sf /bin/busybox "$INITRAMFS/bin/$tool"
     fi
@@ -355,6 +355,31 @@ for sub in l v; do
     [ -d "/usr/share/terminfo/$sub" ] && cp -r "/usr/share/terminfo/$sub" "$INITRAMFS/usr/share/terminfo/"
 done
 echo "    terminfo listo: $(du -sh "$INITRAMFS/usr/share/terminfo" 2>/dev/null | cut -f1)"
+
+echo "==> Fuente 8px para consola 80×50 (el doble de líneas)..."
+SETFONT_BIN=$(command -v setfont 2>/dev/null || true)
+if [ -n "$SETFONT_BIN" ]; then
+    cp "$SETFONT_BIN" "$INITRAMFS/bin/setfont"
+    chmod +x "$INITRAMFS/bin/setfont"
+    ldd "$SETFONT_BIN" | grep -o '/[^ ]*' | while read -r lib; do
+        [ -f "$lib" ] || continue
+        dest_dir="$INITRAMFS$(dirname "$lib")"
+        mkdir -p "$dest_dir"
+        cp -n "$lib" "$dest_dir/"
+    done
+    echo "    setfont real copiado (el de busybox no redimensiona)"
+fi
+FONT8=""
+for cand in lat0-08.psfu.gz lat1-08.psfu.gz; do
+    [ -f "/usr/share/kbd/consolefonts/$cand" ] && { FONT8="/usr/share/kbd/consolefonts/$cand"; break; }
+done
+if [ -n "$FONT8" ]; then
+    mkdir -p "$INITRAMFS/share/fonts"
+    zcat "$FONT8" > "$INITRAMFS/share/fonts/consolefont.psfu"
+    echo "    fuente: $(basename "$FONT8") → 80×50 tras setfont"
+else
+    echo "    Aviso: sin fuente 8px — la consola queda en 80×25"
+fi
 
 echo "==> Copiando certificados CA (HTTPS)..."
 mkdir -p "$INITRAMFS/etc/ssl/certs"
