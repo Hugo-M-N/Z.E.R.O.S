@@ -646,33 +646,33 @@ static int tui_complete(tui_state_t *st) {
     }
 
     int ok = 0;
+    int tail_len = st->input_len - st->input_cursor;
+    /* espacio máximo disponible para el token nuevo en input_buf */
+    int cap = TUI_INPUT_MAX - 1 - tok_start - tail_len;
+
     if (nm == 1 && common == strlen(matches[0])) {
         /* match único completo: rellenar + espacio */
-        int add = (int)common - (int)base_len + 1;
-        int tail_len = st->input_len - st->input_cursor;
-        if (st->input_len + add + 1 < TUI_INPUT_MAX) {
-            memmove(st->input_buf + st->input_cursor + add,
+        int rl = (int)strlen(rebuild);
+        int nl = (int)strlen(matches[0]);
+        if (rl + nl + 1 <= cap) {                       /* token + ' ' */
+            memmove(st->input_buf + tok_start + rl + nl + 1,
                     st->input_buf + st->input_cursor, tail_len + 1);
-            char full[TUI_INPUT_MAX];
-            snprintf(full, sizeof(full), "%s%s ", rebuild, matches[0]);
-            int fl = (int)strlen(full);
-            memcpy(st->input_buf + tok_start, full, fl);
-            st->input_cursor = tok_start + fl;
+            memcpy(st->input_buf + tok_start, rebuild, rl);
+            memcpy(st->input_buf + tok_start + rl, matches[0], nl);
+            st->input_buf[tok_start + rl + nl] = ' ';
+            st->input_cursor = tok_start + rl + nl + 1;
             st->input_len = st->input_cursor + tail_len;
             ok = 1;
         }
     } else if ((int)common > (int)base_len) {
         /* rellenar el prefijo común */
-        int add = (int)common - (int)base_len;
-        int tail_len = st->input_len - st->input_cursor;
-        if (tok_start + (int)strlen(rebuild) + (int)common + tail_len + 1 < TUI_INPUT_MAX) {
-            memmove(st->input_buf + st->input_cursor + add,
+        int rl = (int)strlen(rebuild);
+        if (rl + (int)common <= cap) {
+            memmove(st->input_buf + tok_start + rl + common,
                     st->input_buf + st->input_cursor, tail_len + 1);
-            char full[TUI_INPUT_MAX];
-            snprintf(full, sizeof(full), "%s%.*s", rebuild, (int)common, matches[0]);
-            int fl = (int)strlen(full);
-            memcpy(st->input_buf + tok_start, full, fl);
-            st->input_cursor = tok_start + fl;
+            memcpy(st->input_buf + tok_start, rebuild, rl);
+            memcpy(st->input_buf + tok_start + rl, matches[0], common);
+            st->input_cursor = tok_start + rl + common;
             st->input_len = st->input_cursor + tail_len;
             ok = 1;
         }
