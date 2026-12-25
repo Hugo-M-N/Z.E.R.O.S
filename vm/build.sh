@@ -118,7 +118,7 @@ gcc -Wall -Wextra -std=c11 -I../fs \
     editor.c \
     ../fs/vfs.c ../fs/vfs_zeros.c ../fs/vfs_host.c \
     ../fs/zeros_mount.c \
-    -lreadline -lncurses -ltinfo
+    -lreadline -lncursesw
 
 echo "==> Compilando zeros_format (estático)..."
 cd "$PROJECT/fs"

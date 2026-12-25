@@ -14,6 +14,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "shell_tui.h"
 #include "editor.h"
+#include <termios.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,15 @@ static void init_colors(void) {
 
 /* ── Init / Cleanup ──────────────────────────────────────── */
 
+static volatile sig_atomic_t g_tui_sigint = 0;
+
+static int tui_complete(tui_state_t *st);   /* adelante: se usa en el bucle */
+
+static void tui_sigint_handler(int sig) {
+    (void)sig;
+    g_tui_sigint = 1;   /* async-safe: solo marca; el bucle limpia */
+}
+
 static void tui_init(tui_state_t *st) {
     memset(st, 0, sizeof(*st));
     tui_config_default(&st->config);
@@ -77,6 +87,18 @@ static void tui_init(tui_state_t *st) {
     noecho();
     keypad(stdscr, TRUE);
     curs_set(1);
+    signal(SIGINT, tui_sigint_handler);   /* respaldo si ISIG no se puede quitar */
+
+    /* Ctrl+C como TECLA (síncrono): sin ISIG, getch devuelve 3 y el
+     * input handler lo procesa. Con signal+flag, ncurses reintenta el
+     * read tras EINTR y se come la primera tecla posterior. */
+    {
+        struct termios t;
+        if (tcgetattr(STDIN_FILENO, &t) == 0) {
+            t.c_lflag &= ~ISIG;
+            tcsetattr(STDIN_FILENO, TCSANOW, &t);
+        }
+    }
     nodelay(stdscr, FALSE);
     timeout(100);  /* 100ms timeout para getch */
 
@@ -92,7 +114,9 @@ static void tui_init(tui_state_t *st) {
 
     st->terminal_y = status_h;
     st->terminal_h = avail_h;
-    st->sidebar_visible = st->config.sidebar_on;
+    /* La sidebar solo es práctica en pantallas anchas: en la VGA de
+     * 80 columnas se auto-oculta (F2 la abre/cierra en caliente). */
+    st->sidebar_visible = st->config.sidebar_on && st->cols >= 100;
     st->sidebar_w = st->config.sidebar_width;
 
     /* Crear ventanas */
@@ -259,6 +283,14 @@ void tui_render(tui_state_t *st) {
         else
             mvwprintw(st->win_terminal, i, 0, "%s", line);
     }
+    /* Indicador de scroll: cuántas líneas hay arriba (RePág/AvPág) */
+    if (st->scrollback_top > 0 && shown > 0) {
+        char ind[24];
+        snprintf(ind, sizeof(ind), " ↑%d ", st->scrollback_top);
+        wattron(st->win_terminal, A_REVERSE);
+        mvwprintw(st->win_terminal, shown - 1, max_w - (int)strlen(ind) - 1, "%s", ind);
+        wattroff(st->win_terminal, A_REVERSE);
+    }
     wrefresh(st->win_terminal);
 
     /* Paneles */
@@ -324,7 +356,7 @@ void tui_draw_keybar(tui_state_t *st) {
     wattron(st->win_keybar, COLOR_PAIR(tui_color_pair(0, 7)));
 
     mvwprintw(st->win_keybar, 0, 1,
-              " [F1]Ayuda [F2]Panel [F3]Modo [F4]Config [Tab]Auto [Ctrl+C]Salir ");
+              " [F1]Ayuda [F2]Panel [F3]Modo [F4]Estado [Tab]Auto [Ctrl+C]Limpiar [PgUp]Scroll ");
 
     /* Rellenar */
     int cur_x = getcurx(st->win_keybar);
@@ -367,9 +399,14 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
             /* Toggle sidebar */
             st->sidebar_visible = !st->sidebar_visible;
             st->panels[PANEL_SIDEBAR].visible = st->sidebar_visible;
+            /* Reencuadrar también el terminal: ancho completo al ocultar */
+            int term_w = st->sidebar_visible ? st->cols - st->sidebar_w : st->cols;
+            if (st->win_terminal)
+                delwin(st->win_terminal);
+            st->win_terminal = newwin(st->terminal_h, term_w,
+                                      st->terminal_y, 0);
             if (st->sidebar_visible) {
                 /* Recrear ventana del sidebar */
-                int term_w = st->cols - st->sidebar_w;
                 if (st->panels[PANEL_SIDEBAR].win)
                     delwin(st->panels[PANEL_SIDEBAR].win);
                 st->panels[PANEL_SIDEBAR].win =
@@ -515,8 +552,16 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
             st->needs_redraw = 1;
             return 0;
 
+        case 3:  /* Ctrl+C — limpiar la línea (ISIG off: llega como tecla) */
+            st->input_buf[0] = '\0';
+            st->input_len = 0;
+            st->input_cursor = 0;
+            scrollback_add(st, "Ctrl+C — línea limpia");
+            st->needs_redraw = 1;
+            return 0;
+
         case '\t':
-            /* TODO: autocompletar */
+            tui_complete(st);
             return 0;
 
         default:
@@ -532,6 +577,109 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
             }
             return 0;
     }
+}
+
+/* ══ Tab — autocompletado (prefijo común) sobre builtins y VFS ══ */
+
+typedef struct {
+    char *m[64];
+    int   n;
+    const char *pre;
+    size_t plen;
+} tui_glob_t;
+
+static int tui_collect_cb(const char *name, void *u) {
+    tui_glob_t *g = (tui_glob_t *)u;
+    if (g->n < 64 && strncmp(name, g->pre, g->plen) == 0)
+        g->m[g->n++] = strdup(name);
+    return 0;
+}
+
+static int tui_complete(tui_state_t *st) {
+    int tok_start = st->input_cursor;
+    while (tok_start > 0 && st->input_buf[tok_start - 1] != ' ') tok_start--;
+    int tok_len = st->input_cursor - tok_start;
+
+    char token[TUI_INPUT_MAX];
+    memcpy(token, st->input_buf + tok_start, tok_len);
+    token[tok_len] = '\0';
+
+    char *matches[64];
+    int nm = 0, heap = 0;
+    char rebuild[TUI_INPUT_MAX] = "";
+
+    if (tok_start == 0) {
+        for (int i = 0; g_builtins[i] && nm < 64; i++)
+            if (strncmp(g_builtins[i], token, tok_len) == 0)
+                matches[nm++] = (char *)g_builtins[i];
+    } else {
+        char *slash = strrchr(token, '/');
+        const char *base;
+        char dirpath[1024] = ".";
+        if (slash) {
+            int dl = (int)(slash - token);
+            if (dl == 0) { dirpath[0] = '/'; dirpath[1] = '\0'; }
+            else { strncpy(dirpath, token, dl); dirpath[dl] = '\0'; }
+            base = slash + 1;
+            snprintf(rebuild, sizeof(rebuild), "%.*s", dl + 1, token);
+        } else {
+            base = token;
+        }
+        tui_glob_t g; g.n = 0; g.pre = base; g.plen = strlen(base);
+        vfs_readdir(g_vfs, dirpath, tui_collect_cb, &g);
+        for (int i = 0; i < g.n; i++) matches[nm++] = g.m[i];
+        heap = 1;
+    }
+
+    if (nm == 0) return 0;
+
+    /* prefijo común (sobre el nombre, no sobre rebuild) */
+    size_t base_len = tok_len - strlen(rebuild);
+    size_t common = base_len;
+    while (common < strlen(matches[0])) {
+        char c = matches[0][common];
+        int all = 1;
+        for (int i = 1; i < nm; i++)
+            if (strlen(matches[i]) <= common || matches[i][common] != c) { all = 0; break; }
+        if (!all) break;
+        common++;
+    }
+
+    int ok = 0;
+    if (nm == 1 && common == strlen(matches[0])) {
+        /* match único completo: rellenar + espacio */
+        int add = (int)common - (int)base_len + 1;
+        int tail_len = st->input_len - st->input_cursor;
+        if (st->input_len + add + 1 < TUI_INPUT_MAX) {
+            memmove(st->input_buf + st->input_cursor + add,
+                    st->input_buf + st->input_cursor, tail_len + 1);
+            char full[TUI_INPUT_MAX];
+            snprintf(full, sizeof(full), "%s%s ", rebuild, matches[0]);
+            int fl = (int)strlen(full);
+            memcpy(st->input_buf + tok_start, full, fl);
+            st->input_cursor = tok_start + fl;
+            st->input_len = st->input_cursor + tail_len;
+            ok = 1;
+        }
+    } else if ((int)common > (int)base_len) {
+        /* rellenar el prefijo común */
+        int add = (int)common - (int)base_len;
+        int tail_len = st->input_len - st->input_cursor;
+        if (tok_start + (int)strlen(rebuild) + (int)common + tail_len + 1 < TUI_INPUT_MAX) {
+            memmove(st->input_buf + st->input_cursor + add,
+                    st->input_buf + st->input_cursor, tail_len + 1);
+            char full[TUI_INPUT_MAX];
+            snprintf(full, sizeof(full), "%s%.*s", rebuild, (int)common, matches[0]);
+            int fl = (int)strlen(full);
+            memcpy(st->input_buf + tok_start, full, fl);
+            st->input_cursor = tok_start + fl;
+            st->input_len = st->input_cursor + tail_len;
+            ok = 1;
+        }
+    }
+    if (heap) for (int i = 0; i < nm; i++) free(matches[i]);
+    if (ok) st->needs_redraw = 1;
+    return ok;
 }
 
 /* ── Readline adapter para shell_repl() ──────────────────── */
@@ -617,6 +765,18 @@ void shell_tui_run(shell_readline_fn fn) {
 
         /* Esperar input */
         int ch = getch();
+
+        /* Ctrl+C llegó mientras getch bloqueaba: limpiar input */
+        if (g_tui_sigint) {
+            g_tui_sigint = 0;
+            st->input_buf[0] = '\0';
+            st->input_len = 0;
+            st->input_cursor = 0;
+            scrollback_add(st, "Ctrl+C — línea limpia");
+            st->needs_redraw = 1;
+            continue;
+        }
+
         if (ch == ERR) continue;
 
         /* Manejar resize */
@@ -673,6 +833,10 @@ void shell_tui_run(shell_readline_fn fn) {
             if (strcmp(first_word, "edit") == 0) {
                 char epath[256] = "";
                 sscanf(cmd_buf, "%*s %255s", epath);
+                if (!epath[0]) {
+                    scrollback_add(st, "edit: uso: edit <fichero>");
+                    continue;
+                }
                 if (epath[0]) {
                     endwin();                      /* suspender ncurses */
                     editor_open(g_vfs, epath);     /* editor a pantalla completa */
@@ -730,6 +894,9 @@ void shell_tui_run(shell_readline_fn fn) {
             close(pipefd[0]);
             waitpid(child, NULL, 0);
 
+            /* El sidebar lista el cwd: refrescar tras cada comando */
+            if (st->sidebar_visible)
+                tui_sidebar_populate_files(&st->panels[PANEL_SIDEBAR], ".");
             st->needs_redraw = 1;
         }
     }

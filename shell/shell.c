@@ -24,11 +24,15 @@
  */
 
 #include "shell.h"
+#include <locale.h>
 
 /* Declaración del adaptador readline (shell_readline.c) */
 void shell_readline_run(void);
 
 int main(int argc, char *argv[]) {
+    /* UTF-8: con locale, ncurses/emisiones respetan acentos y símbolos */
+    setlocale(LC_ALL, "");
+
     /* Guardar el directorio del binario para localizar zeros_fuse */
     strncpy(g_bin_dir, argv[0], sizeof(g_bin_dir) - 1);
     char *last_slash = strrchr(g_bin_dir, '/');

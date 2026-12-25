@@ -17,7 +17,7 @@
 
 CC      = gcc
 CFLAGS  = -Wall -Wextra -g -std=c11 -I../fs
-LIBS    = -lreadline -lncurses
+LIBS    = -lreadline -lncursesw
 TARGET  = zeros
 
 # Shell sources (modulares)

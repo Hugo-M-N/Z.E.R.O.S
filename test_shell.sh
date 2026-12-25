@@ -18,6 +18,7 @@ has() {  # has <descripción> <subcadena> <actual>
 S=./shell/zeros
 SANDBOX=/tmp/zeros-shell-test
 rm -rf "$SANDBOX"; mkdir -p "$SANDBOX"; cd "$SANDBOX"
+export LANG=C.UTF-8
 export HOME="$SANDBOX"
 
 run() { printf '%b' "$1" | "$OLDPWD/$S" 2>&1 | grep -v "^$"; }

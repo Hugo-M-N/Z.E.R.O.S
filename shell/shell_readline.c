@@ -134,7 +134,9 @@ static void readline_sigint_handler(int sig) {
         kill(g_running_pid, SIGINT);
         return;
     }
+    /* Ctrl+C limpia la línea (igual que en la TUI), no la conserva */
     printf("\n");
+    rl_replace_line("", 0);
     rl_on_new_line();
     rl_redisplay();
 }
