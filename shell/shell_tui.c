@@ -226,6 +226,8 @@ static void scrollback_add(tui_state_t *st, const char *line) {
     st->scrollback[st->scrollback_count] = strdup(clean);
     if (st->scrollback[st->scrollback_count])
         st->scrollback_count++;
+
+    st->scrollback_top = 0;   /* nueva salida: volver al final */
 }
 
 /* ── Render ──────────────────────────────────────────────── */
@@ -236,14 +238,18 @@ void tui_render(tui_state_t *st) {
     /* Status bar */
     tui_status_render(st);
 
-    /* Terminal scrollback */
+    /* Terminal scrollback — con offset de scroll (RePág/AvPág) */
     werase(st->win_terminal);
     int max_lines = getmaxy(st->win_terminal);
     int max_w = getmaxx(st->win_terminal);
-    int start = st->scrollback_count - max_lines;
+    int end = st->scrollback_count - st->scrollback_top;   /* última visible +1 */
+    if (end > st->scrollback_count) end = st->scrollback_count;
+    int start = end - max_lines;
     if (start < 0) start = 0;
+    int shown = end - start;
+    if (shown > max_lines) shown = max_lines;
 
-    for (int i = 0; i < max_lines && (start + i) < st->scrollback_count; i++) {
+    for (int i = 0; i < shown; i++) {
         const char *line = st->scrollback[start + i];
         if (!line) continue;
         if ((int)strlen(line) > max_w)
@@ -614,6 +620,17 @@ void shell_tui_run(shell_readline_fn fn) {
         /* Manejar resize */
         if (ch == KEY_RESIZE) {
             tui_resize(st);
+            continue;
+        }
+
+        /* Scroll del scrollback: RePág sube, AvPág baja */
+        if (ch == KEY_PPAGE || ch == KEY_NPAGE) {
+            int max_lines = getmaxy(st->win_terminal);
+            int step = max_lines / 2; if (step < 1) step = 1;
+            st->scrollback_top += (ch == KEY_PPAGE) ? step : -step;
+            if (st->scrollback_top > st->scrollback_count) st->scrollback_top = st->scrollback_count;
+            if (st->scrollback_top < 0) st->scrollback_top = 0;
+            st->needs_redraw = 1;
             continue;
         }
 
