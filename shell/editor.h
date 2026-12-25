@@ -1,7 +1,9 @@
 #ifndef EDITOR_H
 #define EDITOR_H
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "../fs/vfs.h"
 
 /*

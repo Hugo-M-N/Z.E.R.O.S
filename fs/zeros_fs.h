@@ -1,5 +1,7 @@
 /* Activa extensiones POSIX con -std=c11 */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #ifndef ZEROS_FS_H
 #define ZEROS_FS_H

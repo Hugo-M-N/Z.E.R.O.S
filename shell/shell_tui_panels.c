@@ -5,7 +5,9 @@
  * Cada panel tiene su propio buffer scrollable.
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "shell_tui.h"
 #include <stdio.h>
 #include <string.h>

@@ -8,7 +8,9 @@
 #ifndef ZEROS_MOUNT_H
 #define ZEROS_MOUNT_H
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "zeros_fs.h"
 #include <stdint.h>

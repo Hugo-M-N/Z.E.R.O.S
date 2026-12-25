@@ -11,7 +11,9 @@
  *     → tui_cleanup()       restaurar terminal
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #define _DEFAULT_SOURCE   /* sync() no es POSIX */
 #include "shell_tui.h"
 #include "editor.h"

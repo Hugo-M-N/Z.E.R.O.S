@@ -20,7 +20,9 @@
 #ifndef ZEROS_VFS_H
 #define ZEROS_VFS_H
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include <stdint.h>
 

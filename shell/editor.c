@@ -23,7 +23,9 @@
  *   - ioctl(TIOCGWINSZ): obtener tamaño real del terminal
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "editor.h"
 #include <stdio.h>

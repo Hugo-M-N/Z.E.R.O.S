@@ -1,5 +1,7 @@
 /* Activa extensiones POSIX con -std=c11 */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 /*
  * shell_fuse.c — Montaje/desmontaje FUSE de la imagen ZEROS

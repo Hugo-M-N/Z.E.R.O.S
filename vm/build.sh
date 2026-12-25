@@ -539,10 +539,10 @@ fi
 SIZE=$(du -sh "$OUT_INITRAMFS" | cut -f1)
 echo ""
 echo "==> Listo!"
-echo "    kernel:    $(wslpath -w "$OUT_KERNEL")"
-echo "    initramfs: $(wslpath -w "$OUT_INITRAMFS") ($SIZE)"
+echo "    kernel:    $OUT_KERNEL"
+echo "    initramfs: $OUT_INITRAMFS ($SIZE)"
 echo "    disco:     $SCRIPT_DIR/disk.img"
-[ -f "$OUT_ISO" ] && echo "    ISO:       $(wslpath -w "$OUT_ISO")"
+[ -f "$OUT_ISO" ] && echo "    ISO:       $OUT_ISO"
 echo ""
 echo "==> VirtualBox — configuración de la VM:"
 echo "    1. Nueva VM: Linux 64-bit, 256 MB RAM, sin disco duro"
