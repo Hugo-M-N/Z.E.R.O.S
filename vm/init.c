@@ -319,8 +319,6 @@ int main(void) {
     }
     printf("  Red: subiendo en segundo plano...\n");
 
-    printf("  Red %s.\n", net_ok ? "lista (10.0.2.15)" : "con errores");
-
     printf("  Lanzando shell...\n\n");
 
     /* ── Lanzar la shell en bucle ────────────────────────────
