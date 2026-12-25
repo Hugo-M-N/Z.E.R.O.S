@@ -15,6 +15,8 @@
 #include "shell_tui.h"
 #include "editor.h"
 #include <termios.h>
+#include <sys/reboot.h>
+#include <unistd.h>   /* sync */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -286,7 +288,7 @@ void tui_render(tui_state_t *st) {
     /* Indicador de scroll: cuántas líneas hay arriba (RePág/AvPág) */
     if (st->scrollback_top > 0 && shown > 0) {
         char ind[24];
-        snprintf(ind, sizeof(ind), " ↑%d ", st->scrollback_top);
+        snprintf(ind, sizeof(ind), " ^%d ", st->scrollback_top);   /* ASCII: la fuente VGA no garantiza ↑ */
         wattron(st->win_terminal, A_REVERSE);
         mvwprintw(st->win_terminal, shown - 1, max_w - (int)strlen(ind) - 1, "%s", ind);
         wattroff(st->win_terminal, A_REVERSE);
@@ -822,11 +824,30 @@ void shell_tui_run(shell_readline_fn fn) {
                 }
                 st->scrollback_count = 0;
                 st->scrollback_top = 0;
-                clear();          /* ncurses marca todo para repintar */
+                /* Repintado completo por ventana: clear() de stdscr con
+                 * ventanas separadas dejaba la pantalla en blanco hasta
+                 * la siguiente interacción. */
+                clearok(st->win_status, TRUE);
+                clearok(st->win_terminal, TRUE);
+                clearok(st->win_input, TRUE);
+                if (st->win_keybar) clearok(st->win_keybar, TRUE);
+                if (st->sidebar_visible && st->panels[PANEL_SIDEBAR].win)
+                    clearok(st->panels[PANEL_SIDEBAR].win, TRUE);
                 st->needs_redraw = 1;
                 continue;
             }
             if (strcmp(first_word, "exit") == 0) {
+                st->running = 0;
+                continue;
+            }
+            if (strcmp(first_word, "shutdown") == 0) {
+                /* Apagar directamente: el builtin pregunta por stdin y
+                 * en el padre del TUI eso roba teclas al getch */
+                scrollback_add(st, "Apagando el sistema...");
+                tui_capture_stop();
+                endwin();
+                sync();
+                reboot(RB_POWER_OFF);
                 st->running = 0;
                 continue;
             }

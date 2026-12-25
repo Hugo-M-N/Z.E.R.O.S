@@ -114,21 +114,17 @@ void tui_panel_render(tui_panel_t *p) {
 
 /* ── Sidebar population ──────────────────────────────────── */
 
-void tui_sidebar_populate_files(tui_panel_t *p, const char *path) {
-    (void)path;
-    tui_panel_clear(p);
+static int sb_add_cb(const char *name, void *u) {
+    tui_panel_add_line((tui_panel_t *)u, name);
+    return 0;
+}
 
-    /* Leer directorio usando VFS si está disponible */
-    /* Por ahora: listar archivos del directorio actual */
-    FILE *ls = popen("ls -1 2>/dev/null", "r");
-    if (ls) {
-        char buf[256];
-        while (fgets(buf, sizeof(buf), ls)) {
-            buf[strcspn(buf, "\n")] = '\0';
-            tui_panel_add_line(p, buf);
-        }
-        pclose(ls);
-    }
+void tui_sidebar_populate_files(tui_panel_t *p, const char *path) {
+    tui_panel_clear(p);
+    /* Vía VFS: funciona en modo host Y dentro de la VM (en el initramfs
+     * no hay binario ls — la versión con popen dejaba el panel vacío). */
+    if (g_vfs)
+        vfs_readdir(g_vfs, (path && path[0]) ? path : ".", sb_add_cb, p);
 }
 
 void tui_sidebar_populate_commands(tui_panel_t *p) {

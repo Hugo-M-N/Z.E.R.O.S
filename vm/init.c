@@ -66,6 +66,9 @@ int main(void) {
     /* Consola en modo Unicode: sin esto, el VT traduce los bytes UTF-8
      * a mojibake (~T~@, ~F~Q...) y los acentos no se ven. */
     ioctl(0, KDSKBMODE, K_UNICODE);
+    /* K_UNICODE arregla el TECLADO; el DISPLAY UTF-8 del VT lo activa
+     * la secuencia ESC %G (sin ella: ~T~@, ~F~Q en la VGA) */
+    write(1, "\033%G", 3);
 
     printf("\n");
     printf("  \033[1;32m███████╗███████╗██████╗  ██████╗ ███████╗\033[0m\n");
@@ -287,28 +290,34 @@ int main(void) {
         { NULL }
     };
 
-    int net_ok = 1;
-    for (int c = 0; net_cmds[c][0]; c++) {
-        pid_t pid = fork();
-        if (pid == 0) {
-            char *envp[] = { NULL };
-            execve(net_cmds[c][0], (char **)net_cmds[c], envp);
-            _exit(1);
+    /* La red en un HIJO: la shell (y la TUI) arrancan ya. Si el usuario
+     * lanza update en los primeros segundos, curl puede fallar — reintenta. */
+    pid_t net_pid = fork();
+    if (net_pid == 0) {
+        int net_ok = 1;
+        for (int c = 0; net_cmds[c][0]; c++) {
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *envp[] = { NULL };
+                execve(net_cmds[c][0], (char **)net_cmds[c], envp);
+                _exit(1);
+            }
+            if (pid > 0) {
+                int st;
+                waitpid(pid, &st, 0);
+                if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) net_ok = 0;
+            }
         }
-        if (pid > 0) {
-            int st;
-            waitpid(pid, &st, 0);
-            if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) net_ok = 0;
+        FILE *resolv = fopen("/etc/resolv.conf", "w");
+        if (resolv) {
+            fprintf(resolv, "nameserver 10.0.2.3\n");
+            fprintf(resolv, "nameserver 8.8.8.8\n");
+            fclose(resolv);
         }
+        printf("  Red %s.\n", net_ok ? "lista (segundo plano)" : "con errores");
+        _exit(0);
     }
-
-    /* DNS — 10.0.2.3 es el proxy NAT de VirtualBox, 8.8.8.8 como fallback */
-    FILE *resolv = fopen("/etc/resolv.conf", "w");
-    if (resolv) {
-        fprintf(resolv, "nameserver 10.0.2.3\n");
-        fprintf(resolv, "nameserver 8.8.8.8\n");
-        fclose(resolv);
-    }
+    printf("  Red: subiendo en segundo plano...\n");
 
     printf("  Red %s.\n", net_ok ? "lista (10.0.2.15)" : "con errores");
 
