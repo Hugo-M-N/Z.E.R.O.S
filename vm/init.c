@@ -28,6 +28,7 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/ioctl.h>
+#include <linux/kd.h>   /* KDSKBMODE, K_UNICODE */
 
 /* Detecta qué dispositivo de bloque contiene el disco ZEROS.
  * QEMU virtio  → /dev/vda
@@ -62,6 +63,10 @@ static void load_module(const char *path) {
 }
 
 int main(void) {
+    /* Consola en modo Unicode: sin esto, el VT traduce los bytes UTF-8
+     * a mojibake (~T~@, ~F~Q...) y los acentos no se ven. */
+    ioctl(0, KDSKBMODE, K_UNICODE);
+
     printf("\n");
     printf("  \033[1;32m███████╗███████╗██████╗  ██████╗ ███████╗\033[0m\n");
     printf("  \033[1;32m   ███╔╝██╔════╝██╔══██╗██╔═══██╗██╔════╝\033[0m\n");
@@ -319,6 +324,7 @@ int main(void) {
         "HOME=/",
         "PATH=/bin",
         "TERM=linux",
+        "LANG=C.UTF-8",
         NULL
     };
 

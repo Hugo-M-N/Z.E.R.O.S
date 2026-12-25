@@ -60,6 +60,10 @@ fi
 [ -n "$GUI" ] && QEMU_ARGS+=($GUI)
 [ -n "$SERIAL" ] && QEMU_ARGS+=($SERIAL)
 
+if [ -n "$SERIAL" ]; then
+    echo "    (consola serie interactiva: para salir de QEMU pulsa Ctrl+A y luego x)"
+fi
+
 echo "==> Z.E.R.O.S — arrancando en QEMU..."
 echo "    kernel:    $KERNEL"
 echo "    initramfs: $INITRAMFS"

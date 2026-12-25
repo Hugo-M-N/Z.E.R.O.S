@@ -385,6 +385,7 @@ void shell_run_rc(void) {
 static int pg_rows;    /* filas por página (0 = no paginar) */
 static int pg_count;   /* líneas impresas en la página actual */
 static int pg_skip;    /* usuario pulsó q: imprimir sin pausas hasta el final */
+static int pg_active;  /* esta salida está paginando (para pager_end) */
 
 int shell_stdout_is_tty(void) { return isatty(1); }
 
@@ -398,6 +399,7 @@ void pager_begin(void) {
     pg_count = 0;
     pg_skip  = 0;
     pg_rows  = shell_stdout_is_tty() ? shell_terminal_rows() - 1 : 0;
+    pg_active = (pg_rows > 0);
 }
 
 /* Devuelve 1 si se debe seguir imprimiendo, 0 si el usuario canceló */
@@ -420,8 +422,11 @@ int pager_line(void) {
 }
 
 void pager_end(void) {
-    printf("\033[K");   /* limpiar resto si quedó el indicador a medias */
-    fflush(stdout);
+    if (pg_active) {
+        printf("\033[K");   /* limpiar resto si quedó el indicador a medias */
+        fflush(stdout);
+        pg_active = 0;
+    }
 }
 
 /* ══════════════════════════════════════════════════════════

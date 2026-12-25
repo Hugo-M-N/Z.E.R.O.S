@@ -13,6 +13,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include "shell_tui.h"
+#include "editor.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,6 +122,7 @@ static void tui_init(tui_state_t *st) {
     st->scrollback = calloc(TUI_SCROLLBACK, sizeof(char *));
     st->scrollback_count = 0;
     st->scrollback_top = 0;
+    st->needs_redraw = 1;   /* pintar nada más terminar el arranque */
 
     /* Input history */
     st->input_history_max = 100;
@@ -628,7 +630,10 @@ void shell_tui_run(shell_readline_fn fn) {
             int max_lines = getmaxy(st->win_terminal);
             int step = max_lines / 2; if (step < 1) step = 1;
             st->scrollback_top += (ch == KEY_PPAGE) ? step : -step;
-            if (st->scrollback_top > st->scrollback_count) st->scrollback_top = st->scrollback_count;
+            /* no scrollear más allá del principio: la pantalla siempre llena */
+            int max_top = st->scrollback_count - getmaxy(st->win_terminal);
+            if (max_top < 0) max_top = 0;
+            if (st->scrollback_top > max_top) st->scrollback_top = max_top;
             if (st->scrollback_top < 0) st->scrollback_top = 0;
             st->needs_redraw = 1;
             continue;
@@ -643,6 +648,40 @@ void shell_tui_run(shell_readline_fn fn) {
             char echo_buf[TUI_INPUT_MAX + 32];
             snprintf(echo_buf, sizeof(echo_buf), "ZEROS:/> %s", cmd_buf);
             scrollback_add(st, echo_buf);
+
+            /* ── Intercepción en el padre: comandos que no pueden ir
+             *    a un hijo con stdout=pipe (imprimen ANSI o son
+             *    interactivos con el tty) ── */
+            char first_word[64] = "";
+            sscanf(cmd_buf, "%63s", first_word);
+
+            if (strcmp(first_word, "clear") == 0) {
+                for (int i = 0; i < st->scrollback_count; i++) {
+                    free(st->scrollback[i]);
+                    st->scrollback[i] = NULL;
+                }
+                st->scrollback_count = 0;
+                st->scrollback_top = 0;
+                clear();          /* ncurses marca todo para repintar */
+                st->needs_redraw = 1;
+                continue;
+            }
+            if (strcmp(first_word, "exit") == 0) {
+                st->running = 0;
+                continue;
+            }
+            if (strcmp(first_word, "edit") == 0) {
+                char epath[256] = "";
+                sscanf(cmd_buf, "%*s %255s", epath);
+                if (epath[0]) {
+                    endwin();                      /* suspender ncurses */
+                    editor_open(g_vfs, epath);     /* editor a pantalla completa */
+                    clearok(stdscr, TRUE);         /* repintado total al volver */
+                    refresh();
+                    st->needs_redraw = 1;
+                }
+                continue;
+            }
 
             st->input_buf[0] = '\0';
             st->input_len = 0;
