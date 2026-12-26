@@ -564,8 +564,8 @@ int zeros_ls(zeros_mount_t *mnt, const char *path) {
         fprintf(stderr, "zeros: ls: '%s': no es un directorio\n", target); return -1;
     }
 
-    printf("  %-20s  %-5s  %s\n", "nombre", "tipo", "tamaño");
-    printf("  %-20s  %-5s  %s\n", "──────────────────", "────", "──────");
+    printf("  %-20s  %-5s  %s\n", "nombre", "tipo", "tamano");
+    printf("  %-20s  %-5s  %s\n", "-----", "-----", "------");
 
     uint8_t buf[ZEROS_BLOCK_SIZE];
     uint32_t dir_total = total_extents(&dir);

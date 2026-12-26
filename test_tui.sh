@@ -47,7 +47,7 @@ has "T6: F2 no rompe la shell" "despues-f2" "$O"
 
 # T7 — indicador de scroll (↑N en la esquina tras RePág)
 O=$(tui "help\n" "\x1b[5~")
-has "T7: indicador de scroll visible" "↑" "$O"
+has "T7: indicador de scroll visible" "^" "$O"
 
 # T8 — PERSISTENCIA: lo creado en la TUI debe sobrevivir a la sesión
 # (bug real: los builtins corrían en un hijo y el flush del padre pisaba

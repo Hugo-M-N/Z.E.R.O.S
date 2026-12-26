@@ -51,8 +51,10 @@ done
 QEMU_ARGS=()
 QEMU_ARGS+=(-kernel "$KERNEL")
 QEMU_ARGS+=(-initrd "$INITRAMFS")
-QEMU_ARGS+=(-vga none -device virtio-gpu-pci,xres=1024,yres=768)
-QEMU_ARGS+=(-append "$CONSOLE")
+# VESA 1024x768 desde el arranque: simpledrm + fbcon activos desde el
+# primer segundo (el virtio-gpu dejaba segundos de "Display not active";
+# sus módulos siguen en el initramfs para el futuro).
+QEMU_ARGS+=(-append "$CONSOLE vga=0x317")
 QEMU_ARGS+=(-m 256M)
 QEMU_ARGS+=(-k es)
 

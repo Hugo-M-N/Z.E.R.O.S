@@ -83,7 +83,7 @@ static void render_minimal(WINDOW *win, int cols) {
     wprintw(win, "%s", get_cwd_short());
     wattroff(win, COLOR_PAIR(tui_color_pair(7, 0)));
 
-    wprintw(win, " │ ");
+    wprintw(win, " | ");
 
     wattron(win, COLOR_PAIR(tui_color_pair(6, 0)));
     wprintw(win, "%s libre", disk_free);
@@ -114,12 +114,12 @@ static void render_detailed(WINDOW *win, int cols) {
     wprintw(win, "%s", get_cwd_short());
     wattroff(win, COLOR_PAIR(tui_color_pair(7, 0)));
 
-    wprintw(win, " │ ");
+    wprintw(win, " | ");
     wattron(win, COLOR_PAIR(tui_color_pair(6, 0)));
     wprintw(win, "%s libre", disk_free);
     wattroff(win, COLOR_PAIR(tui_color_pair(6, 0)));
 
-    wprintw(win, " │ ");
+    wprintw(win, " | ");
     wattron(win, COLOR_PAIR(tui_color_pair(5, 0)));
     wprintw(win, "%s", time_str);
     wattroff(win, COLOR_PAIR(tui_color_pair(5, 0)));

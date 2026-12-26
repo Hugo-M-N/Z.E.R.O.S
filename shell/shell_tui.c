@@ -381,13 +381,14 @@ void tui_input_render(tui_state_t *st) {
 
     werase(st->win_input);
     wattron(st->win_input, A_BOLD | COLOR_PAIR(tui_color_pair(2, 0)));
-    wprintw(st->win_input, "ZEROS:%s> ", getenv("PWD") ? getenv("PWD") : "/");
+    const char *pwd = vfs_pwd(g_vfs);   /* sigue al cd del VFS (getenv no) */
+    wprintw(st->win_input, "ZEROS:%s> ", pwd);
     wattroff(st->win_input, A_BOLD | COLOR_PAIR(tui_color_pair(2, 0)));
 
     wprintw(st->win_input, "%s", st->input_buf);
 
     /* Posicionar cursor */
-    int prompt_len = 8 + (int)strlen(getenv("PWD") ? getenv("PWD") : "/");
+    int prompt_len = 8 + (int)strlen(pwd);
     wmove(st->win_input, 0, prompt_len + st->input_cursor);
 
     wrefresh(st->win_input);
@@ -810,9 +811,6 @@ void shell_tui_run(shell_readline_fn fn) {
             strncpy(cmd_buf, st->input_buf, sizeof(cmd_buf) - 1);
             cmd_buf[sizeof(cmd_buf) - 1] = '\0';
 
-            char echo_buf[TUI_INPUT_MAX + 32];
-            snprintf(echo_buf, sizeof(echo_buf), "ZEROS:/> %s", cmd_buf);
-            scrollback_add(st, echo_buf);
 
             /* ── Intercepción en el padre: comandos que no pueden ir
              *    a un hijo con stdout=pipe (imprimen ANSI o son

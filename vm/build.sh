@@ -384,7 +384,7 @@ if [ -n "$SETFONT_BIN" ]; then
     echo "    setfont real copiado (el de busybox no redimensiona)"
 fi
 FONT8=""
-for cand in lat0-08.psfu.gz lat1-08.psfu.gz; do
+for cand in LatArCyrHeb-08.psfu.gz lat2-08.psfu.gz lat0-08.psfu.gz; do
     [ -f "/usr/share/kbd/consolefonts/$cand" ] && { FONT8="/usr/share/kbd/consolefonts/$cand"; break; }
 done
 if [ -n "$FONT8" ]; then

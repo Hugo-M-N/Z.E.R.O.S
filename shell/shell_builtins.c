@@ -115,7 +115,7 @@ static int builtin_help(char **args) {
     if (!quit) HL("  clear                 Limpia la pantalla\n");
     if (!quit) HL("  help                  Muestra esta ayuda\n");
     if (!quit) HL("  Tab                   Autocompleta\n");
-    if (!quit) HL("  ↑ ↓                   Historial\n");
+    if (!quit) HL("  Flechas               Historial (persistente)\n");
     if (!quit) {
         printf("\n  Filesystem (%s):\n", g_vfs->is_host ? "host" : "ZEROS");
         if (!pager_line()) quit = 1;

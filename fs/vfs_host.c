@@ -59,8 +59,8 @@ static int h_ls(void *ctx, const char *path) {
     DIR *d = opendir(target);
     if (!d) { perror("zeros: ls"); return -1; }
 
-    printf("  %-20s  %-5s  %s\n", "nombre", "tipo", "tamaño");
-    printf("  %-20s  %-5s  %s\n", "──────────────────", "────", "──────");
+    printf("  %-20s  %-5s  %s\n", "nombre", "tipo", "tamano");
+    printf("  %-20s  %-5s  %s\n", "-----", "-----", "------");
 
     struct dirent *entry;
     while ((entry = readdir(d)) != NULL) {
