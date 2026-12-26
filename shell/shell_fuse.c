@@ -56,7 +56,7 @@ int fuse_try_mount(const char *img_path) {
 
     if (!mounted) {
         if (access(try_same, X_OK) == 0 || access(try_fs, X_OK) == 0)
-            fprintf(stderr, "zeros: zeros_fuse encontrado pero no montó\n");
+            fprintf(stderr, "zeros: zeros_fuse found but did not mount\n");
         kill(g_fuse_pid, SIGTERM);
         waitpid(g_fuse_pid, NULL, 0);
         rmdir(g_fuse_mnt);

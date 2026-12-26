@@ -207,12 +207,12 @@ static int dir_add_entry(int fd, zeros_superblock *sb, uint8_t *block_bitmap,
 
     /* ── Sin hueco: necesitamos un bloque nuevo ── */
     if (dir.extent_count >= ZEROS_MAX_EXTENTS) {
-        fprintf(stderr, "zeros_format: '%s': directorio lleno\n", name);
+        fprintf(stderr, "zeros_format: '%s': directory full\n", name);
         return -1;
     }
     uint32_t new_blk = bitmap_alloc(block_bitmap, sb->total_blocks);
     if (new_blk == UINT32_MAX) {
-        fprintf(stderr, "zeros_format: disco lleno al añadir '%s'\n", name);
+        fprintf(stderr, "zeros_format: disk full while adding '%s'\n", name);
         return -1;
     }
     sb->free_blocks--;
@@ -248,11 +248,11 @@ static uint32_t create_dir(int fd, zeros_superblock *sb,
                            uint32_t parent_ino, const char *name) {
     /* Asignamos inodo y bloque de datos */
     uint32_t ino = bitmap_alloc(inode_bitmap, sb->total_inodes);
-    if (ino == UINT32_MAX) { fprintf(stderr, "zeros_format: inodos agotados\n"); return UINT32_MAX; }
+    if (ino == UINT32_MAX) { fprintf(stderr, "zeros_format: inodes exhausted\n"); return UINT32_MAX; }
     sb->free_inodes--;
 
     uint32_t blk = bitmap_alloc(block_bitmap, sb->total_blocks);
-    if (blk == UINT32_MAX) { fprintf(stderr, "zeros_format: bloques agotados\n"); return UINT32_MAX; }
+    if (blk == UINT32_MAX) { fprintf(stderr, "zeros_format: blocks exhausted\n"); return UINT32_MAX; }
     sb->free_blocks--;
 
     int64_t now = (int64_t)time(NULL);
@@ -331,7 +331,7 @@ int zeros_format(const char *path, uint64_t disk_size_bytes) {
     }
 
     if (disk_size_bytes < MIN_DISK_SIZE) {
-        fprintf(stderr, "zeros_format: tamaño mínimo es %d bytes\n", MIN_DISK_SIZE);
+        fprintf(stderr, "zeros_format: minimum size is %d bytes\n", MIN_DISK_SIZE);
         return -1;
     }
 
@@ -360,7 +360,7 @@ int zeros_format(const char *path, uint64_t disk_size_bytes) {
     uint32_t data_start         = inode_table_start  + inode_table_blocks;
 
     if (data_start >= total_blocks) {
-        fprintf(stderr, "zeros_format: disco demasiado pequeño para los metadatos\n");
+        fprintf(stderr, "zeros_format: disk too small for the metadata\n");
         return -1;
     }
     uint32_t data_blocks = total_blocks - data_start;
@@ -450,7 +450,7 @@ int zeros_format(const char *path, uint64_t disk_size_bytes) {
     uint32_t root_ino = create_dir(fd, &sb, inode_bitmap, block_bitmap,
                                    ZEROS_ROOT_INODE, "/");
     if (root_ino != ZEROS_ROOT_INODE) {
-        fprintf(stderr, "zeros_format: error creando directorio raíz\n");
+        fprintf(stderr, "zeros_format: error creating the root directory\n");
         free(inode_bitmap); free(block_bitmap); close(fd); return -1;
     }
 
@@ -460,7 +460,7 @@ int zeros_format(const char *path, uint64_t disk_size_bytes) {
      * que hijos). Para cada ruta absoluta:
      *   - Navegamos componente a componente desde root
      *   - Si un componente ya existe (lookup != UINT32_MAX), lo usamos
-     *   - Si no existe, lo creamos
+     *   - Si not found, lo creamos
      */
     for (int d = 0; ZEROS_INITIAL_DIRS[d] != NULL; d++) {
         /* Hacemos una copia mutable para strtok */
@@ -519,18 +519,18 @@ int zeros_format(const char *path, uint64_t disk_size_bytes) {
     /* ── 8. Resumen ──────────────────────────────────────*/
     printf("\nZEROS filesystem formateado correctamente\n");
     printf("  Archivo        : %s\n", path);
-    printf("  Tamaño         : %llu bytes (%u bloques de %d B)\n",
+    printf("  Size           : %llu bytes (%u blocks of %d B)\n",
            (unsigned long long)disk_size_bytes, total_blocks, ZEROS_BLOCK_SIZE);
     printf("  Inodos         : %u  (%u libres)\n", total_inodes, sb.free_inodes);
     printf("\n  Layout del disco:\n");
-    printf("    Bloque  0              → superbloque\n");
-    printf("    Bloques %u..%u    → bitmap de inodos  (%u bloques)\n",
+    printf("    Block  0              -> superblock\n");
+    printf("    Blocks %u..%u    -> inode bitmap  (%u blocks)\n",
            inode_bitmap_start, block_bitmap_start - 1, inode_bitmap_blocks);
-    printf("    Bloques %u..%u    → bitmap de bloques (%u bloques)\n",
+    printf("    Blocks %u..%u    -> block bitmap (%u blocks)\n",
            block_bitmap_start, inode_table_start - 1, block_bitmap_blocks);
-    printf("    Bloques %u..%u   → tabla de inodos    (%u bloques)\n",
+    printf("    Blocks %u..%u   -> inode table    (%u blocks)\n",
            inode_table_start, data_start - 1, inode_table_blocks);
-    printf("    Bloques %u..%u → datos                (%u bloques libres)\n",
+    printf("    Blocks %u..%u -> data                (%u free blocks)\n",
            data_start, total_blocks - 1, sb.free_blocks);
     printf("\n  Directorios creados: /");
     for (int d = 0; ZEROS_INITIAL_DIRS[d] != NULL; d++)
@@ -561,10 +561,10 @@ static uint64_t parse_size(const char *s) {
 
 int main(int argc, char *argv[]) {
     if (argc < 2 || argc > 3) {
-        fprintf(stderr, "Uso: %s <archivo> [<tamaño>]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <file> [<size>]\n", argv[0]);
         fprintf(stderr, "  Para archivos:          %s disk.img 64M\n", argv[0]);
         fprintf(stderr, "  Para dispositivos:      %s /dev/sda\n",     argv[0]);
-        fprintf(stderr, "  (sin tamaño: auto-detect via ioctl)\n");
+        fprintf(stderr, "  (no size: auto-detect via ioctl)\n");
         return 1;
     }
 
@@ -572,7 +572,7 @@ int main(int argc, char *argv[]) {
     if (argc == 3) {
         size = parse_size(argv[2]);
         if (size == 0) {
-            fprintf(stderr, "zeros_format: tamaño inválido: '%s'\n", argv[2]);
+            fprintf(stderr, "zeros_format: invalid size: '%s'\n", argv[2]);
             return 1;
         }
     }

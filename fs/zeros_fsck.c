@@ -242,7 +242,7 @@ static void check_bitmaps(fsck_t *f, const uint8_t *real_ibm, const uint8_t *rea
         if (on_disk && !real)
             fsck_error(f, "inodo %u: marcado como usado en disco pero no referenciado", i);
         else if (!on_disk && real)
-            fsck_error(f, "inodo %u: en uso pero marcado como libre en el bitmap", i);
+            fsck_error(f, "inodo %u: in use but marked free in the bitmap", i);
     }
 
     /* ── Bitmap de bloques ──
@@ -393,7 +393,7 @@ static void check_directories(fsck_t *f) {
     /* Buscamos inodos huérfanos: marcados como usados pero no alcanzables desde root */
     for (uint32_t i = 0; i < f->sb.total_inodes; i++) {
         if (bitmap_test(f->inode_bitmap, i) && !bitmap_test(reachable, i))
-            fsck_error(f, "inodo %u: en uso pero no alcanzable desde root (huerfano)", i);
+            fsck_error(f, "inodo %u: in use but unreachable from root (orphan)", i);
     }
 
     free(reachable);
@@ -468,7 +468,7 @@ int zeros_fsck(const char *path) {
     if (f.errors == 0)
         printf("El filesystem esta limpio.\n\n");
     else
-        printf("El filesystem tiene errores — se recomienda reformatear.\n\n");
+        printf("The filesystem has errors - reformatting is recommended.\n\n");
 
     free(f.inode_bitmap); free(f.block_bitmap);
     free(real_ibm); free(real_bbm);

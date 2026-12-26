@@ -82,7 +82,7 @@ int main(void) {
     char url[640];
     snprintf(url, sizeof(url), "%s/bin/zeros", repo_url);
 
-    printf("zeros_shell_update: descargando shell desde GitHub...\n");
+    printf("zeros_shell_update: downloading shell from GitHub...\n");
     printf("  URL: %s\n", url);
     fflush(stdout);
 
@@ -97,7 +97,7 @@ int main(void) {
     if (fd >= 0) { read(fd, magic, 4); close(fd); }
     if (magic[0] != 0x7f || magic[1] != 'E' ||
         magic[2] != 'L'  || magic[3] != 'F') {
-        fprintf(stderr, "zeros_shell_update: el archivo descargado no es un binario ELF válido\n");
+        fprintf(stderr, "zeros_shell_update: the downloaded file is not a valid ELF binary\n");
         unlink(TMP_FILE);
         return 1;
     }
@@ -132,6 +132,6 @@ int main(void) {
     chmod(DEST_BIN, 0755);
 
     printf("  Shell actualizada (%ld bytes).\n", len);
-    printf("  Ejecuta 'exit' para reiniciarla con la versión nueva.\n");
+    printf("  Run 'exit' to restart it with the new version.\n");
     return 0;
 }

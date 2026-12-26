@@ -99,7 +99,7 @@ static int h_stat_path(void *ctx, const char *path) {
     if (stat(path, &st) < 0) { perror("zeros: stat"); return -1; }
 
     printf("  tipo     : %s\n", S_ISDIR(st.st_mode) ? "directorio" : "archivo");
-    printf("  tamaño   : %lld bytes\n", (long long)st.st_size);
+    printf("  size     : %lld bytes\n", (long long)st.st_size);
     printf("  permisos : %04o\n", st.st_mode & 0777);
 
     char buf[64];

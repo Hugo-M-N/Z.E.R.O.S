@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Barrido EN: fs/, vm/init.c, vm/build.sh — todos los strings de UI."""
+D = [
+ # ── genéricos fs/ ──
+ (r"no existe", r"not found"),
+ (r"no es un directorio", r"not a directory"),
+ (r"es un directorio", r"is a directory"),
+ (r"directorio lleno", r"directory full"),
+ (r"disco lleno", r"disk full"),
+ (r"inodos agotados", r"inodes exhausted"),
+ (r"bloques agotados", r"blocks exhausted"),
+ (r"directorio padre no existe", r"parent directory not found"),
+ (r"el directorio no esta vacio", r"directory not empty"),
+ (r"no esta vacio", r"not empty"),
+ (r"numero magico invalido — ejecuta zeros_fsck", r"invalid magic number - run zeros_fsck"),
+ (r"numero magico invalido", r"invalid magic number"),
+ (r"no se puede añadir extent", r"cannot add extent"),
+ (r"no se puede borrar root", r"cannot remove root"),
+ (r"no se puede borrar el directorio actual", r"cannot remove the current directory"),
+ (r"archivo demasiado grande", r"file too large"),
+ (r"en uso pero marcado como libre en el bitmap", r"in use but marked free in the bitmap"),
+ (r"en uso pero no alcanzable desde root (huerfano)", r"in use but unreachable from root (orphan)"),
+ (r"disco lleno al añadir '%s'", r"disk full while adding '%s'"),
+ (r"tamaño mínimo es %d bytes", r"minimum size is %d bytes"),
+ (r"disco demasiado pequeño para los metadatos", r"disk too small for the metadata"),
+ (r"error creando directorio raíz", r"error creating the root directory"),
+ (r"El filesystem tiene errores — se recomienda reformatear.", r"The filesystem has errors - reformatting is recommended."),
+ (r"'%s' vacío o demasiado grande", r"'%s' empty or too large"),
+ (r" (vacío)", r" (empty)"),
+ (r"el archivo descargado no es un binario ELF válido", r"the downloaded file is not a valid ELF binary"),
+ (r"  Ejecuta 'exit' para reiniciarla con la versión nueva.", r"  Run 'exit' to restart it with the new version."),
+ (r"  curl salió con código %d", r"  curl exited with code %d"),
+ (r"update: no se encontró ningún disco ZEROS", r"update: no ZEROS disk found"),
+ (r"upgrade: no se encontró ningún disco ZEROS", r"upgrade: no ZEROS disk found"),
+ (r"repo → %s", r"repo -> %s"),
+ (r"descargando shell desde GitHub...", r"downloading shell from GitHub..."),
+ (r"%d actualizados, %d errores", r"%d updated, %d errors"),
+ (r"%d copiados, %d errores", r"%d copied, %d errors"),
+ (r"\033[1;33mAviso:\033[0m la shell (zeros) no se recompila aquí — depende de\n", r"\033[1;33mWarning:\033[0m the shell (zeros) is not rebuilt here - it depends on\n"),
+ (r"readline/ncurses que son incompatibles con musl dentro de la VM.\n", r"readline/ncurses which are incompatible with musl inside the VM.\n"),
+ (r"Para actualizar la shell ejecuta: \033[1mzeros_shell_update\033[0m\n\n", r"To update the shell run: \033[1mzeros_shell_update\033[0m\n\n"),
+ (r"  tamaño   : %lld bytes\n", r"  size     : %lld bytes\n"),
+ (r"  tamaño   : %llu bytes\n", r"  size     : %llu bytes\n"),
+ (r"  tamaño      : %llu bytes (%u bloques de %d B)\n", r"  size       : %llu bytes (%u blocks of %d B)\n"),
+ # ── formato summary ──
+ (r"  Tamaño         : %llu bytes (%u bloques de %d B)", r"  Size           : %llu bytes (%u blocks of %d B)"),
+ (r"    Bloque  0              → superbloque", r"    Block  0              -> superblock"),
+ (r"    Bloques %u..%u    → bitmap de inodos  (%u bloques)", r"    Blocks %u..%u    -> inode bitmap  (%u blocks)"),
+ (r"    Bloques %u..%u    → bitmap de bloques (%u bloques)", r"    Blocks %u..%u    -> block bitmap (%u blocks)"),
+ (r"    Bloques %u..%u   → tabla de inodos    (%u bloques)", r"    Blocks %u..%u   -> inode table    (%u blocks)"),
+ (r"    Bloques %u..%u → datos                (%u bloques libres)", r"    Blocks %u..%u -> data                (%u free blocks)"),
+ (r"Uso: %s <archivo> [<tamaño>]", r"Usage: %s <file> [<size>]"),
+ (r"  (sin tamaño: auto-detect via ioctl)", r"  (no size: auto-detect via ioctl)"),
+ (r"tamaño inválido: '%s'", r"invalid size: '%s'"),
+ # ── init.c ──
+ (r"Z.E.R.O.S init — arrancando...", r"Z.E.R.O.S init - booting..."),
+ (r"  Sistemas de archivos virtuales montados.", r"  Virtual filesystems mounted."),
+ (r"  Cargando drivers de almacenamiento...", r"  Loading storage drivers..."),
+ (r"  Disco detectado: ", r"  Disk detected: "),
+ (r"  Levantando red...", r"  Bringing up network..."),
+ (r"  Red lista (10.0.2.15)", r"  Network ready (10.0.2.15)"),
+ (r"  Red: subiendo en segundo plano...", r"  Network: coming up in background..."),
+ (r"  Red lista (segundo plano).", r"  Network ready (background)."),
+ (r"  Red %s.", r"  Network %s."),
+ (r"  Red con errores.", r"  Network with errors."),
+ (r"  Fuente 8px cargada: consola 80x50.", r"  8px font loaded: console 80x50."),
+ (r"  AVISO: setfont fallo (consola 80x25, simbolos ASCII).", r"  WARNING: setfont failed (console 80x25, ASCII symbols)."),
+ (r"  Lanzando shell...", r"  Launching shell..."),
+ (r"  Aviso: no se encontro disco — arrancando sin filesystem.", r"  Warning: no disk found - booting without a filesystem."),
+ (r"  Se formateará perdiendo todos los datos actuales.", r"  It will be formatted, losing all current data."),
+ (r"  ¿Formatear ahora? [s/N]: ", r"  Format now? [y/N]: "),
+ (r'  Formateando el disco...', r'  Formatting the disk...'),
+ (r"  Formateando...", r"  Formatting..."),
+ # ── build.sh ──
+ (r"Fuente 8px para consola 80×50 (el doble de líneas)...", r"8px font for the 80x50 console (double the lines)..."),
+ (r"fuente verificada: ", r"font verified: "),
+ (r"  ERROR: no hay fuente 512-glifos (LatArCyrHeb-08) en /usr/share/kbd/consolefonts", r"  ERROR: no 512-glyph font (LatArCyrHeb-08) found in /usr/share/kbd/consolefonts"),
+ (r"         La consola queda en el default 80×25 con símbolos ASCII.", r"         The console stays at the default 80x25 with ASCII symbols."),
+ (r"VALIDACION_OK 512 glifos, tabla Unicode con caja+acentos", r"VALIDATION_OK 512 glyphs, Unicode table with box-drawing+accents"),
+ (r"VALIDACION_FALLO glifos=%length tabla=...", r"VALIDATION_FAIL glyphs=%length table=..."),
+ (r"    tabla={'ok' if ok_tabla else 'incompleta'}", r"    table={'ok' if ok_tabla else 'incomplete'}"),
+ (r"  ERROR: la fuente no pasa la validación (512 glifos + símbolos) — no se instala", r"  ERROR: the font failed validation (512 glyphs + symbols) - not installed"),
+ (r"    setfont real copiado (el de busybox no redimensiona)", r"    real setfont copied (busybox one doesn't resize)"),
+ (r"    fuente: ", r"    font: "),
+ (r"    Fuentes incluidas.", r"    System sources included."),
+ (r"==> Copiando módulos de almacenamiento del kernel...", r"==> Copying kernel storage modules..."),
+ (r"# El kernel de Ubuntu compila ahci, virtio_blk, etc. como módulos.", r"# The kernel builds ahci, virtio_blk, etc. as modules."),
+ (r"# Los copiamos al initramfs para poder cargarlos con insmod en arranque.", r"# Copied to the initramfs to insmod them at boot."),
+ (r"    (no encontrado: $name — puede estar compilado en el kernel)", r"    (not found: $name - may be built into the kernel)"),
+ (r"    Aviso: faltan libs estáticas: ", r"    Warning: missing static libs: "),
+ (r"    Aviso: kernel.img sin actualizar (sin permisos para $KERNEL; se mantiene el anterior)", r"    Warning: kernel.img not updated (no permission for $KERNEL; keeping the previous one)"),
+ (r"    Aviso: no hay /boot/vmlinuz-* visible; se mantiene el kernel.img anterior", r"    Warning: no /boot/vmlinuz-* visible; keeping the previous kernel.img"),
+ (r"==> Añadiendo curl (descargas HTTPS)...", r"==> Adding curl (HTTPS downloads)..."),
+ (r"    Copiando librerías de la shell (readline, ncurses, glibc)...", r"    Copying shell libraries (readline, ncurses, glibc)..."),
+ (r"    FUSE runtime listo.", r"    FUSE runtime ready."),
+ (r"    readline y ncurses listos.", r"    readline and ncurses ready."),
+ (r"    Aviso: no se encontró bundle CA — HTTPS puede fallar", r"    Warning: no CA bundle found - HTTPS may fail"),
+ (r"    Script DHCP listo.", r"    DHCP script ready."),
+ (r"    musl incluido: ", r"    musl included: "),
+ (r"    TCC listo: ", r"    TCC ready: "),
+ (r"    Disco existente conservado (los datos persisten).", r"    Existing disk kept (data persists)."),
+ (r"==> Preparando disco ZEROS...", r"==> Preparing ZEROS disk..."),
+ (r"    (consola serie interactiva: para salir de QEMU pulsa Ctrl+A y luego x)", r"    (interactive serial console: to quit QEMU press Ctrl+A then x)"),
+ (r"(Tipo: AHCI/Normal — NO VirtIO — formato: RAW)", r"(Type: AHCI/Normal - NOT VirtIO - format: RAW)"),
+ (r"    2. Almacenamiento → Controlador IDE → añadir zeros.iso como CD", r"    2. Storage -> IDE Controller -> add zeros.iso as CD"),
+ (r"    3. Almacenamiento → Controlador SATA → añadir disco existente → disk.img", r"    3. Storage -> SATA Controller -> add existing disk -> disk.img"),
+ (r"    4. Sistema → Orden de arranque: CD primero", r"    4. System -> Boot order: CD first"),
+ (r"    1. Nueva VM: Linux 64-bit, 256 MB RAM, sin disco duro", r"    1. New VM: Linux 64-bit, 256 MB RAM, no hard disk"),
+]
+
+import glob
+files = ['fs/zeros_mount.c', 'fs/zeros_format.c', 'fs/zeros_fsck.c',
+         'fs/zeros_update.c', 'fs/zeros_upgrade.c', 'fs/zeros_shell_update.c',
+         'fs/zeros_populate.c', 'fs/vfs_host.c', 'fs/zeros_fs.h',
+         'vm/init.c', 'vm/build.sh']
+cnt = 0
+for f in files:
+    s = open(f).read()
+    changed = 0
+    for old, new in D:
+        if old in s:
+            s = s.replace(old, new)
+            changed += 1
+    open(f, 'w').write(s)
+    if changed:
+        print(f"  {f}: {changed}")
+        cnt += changed
+print(f"total reemplazos: {cnt}")

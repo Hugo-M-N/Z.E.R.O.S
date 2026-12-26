@@ -66,13 +66,13 @@ int main(int argc, char *argv[]) {
          * El FUSE+chdir se descartó: las rutas absolutas escapaban al
          * initramfs (ls /doc no veía el disco — semántica rota). */
         if (!tui_mode) {
-            printf("Z.E.R.O.S Shell v0.5 — disco '%s' (VFS directo)\n", disk_path);
+            printf("Z.E.R.O.S Shell v0.5 - disk '%s' (VFS directo)\n", disk_path);
         }
     } else {
         g_vfs = vfs_open_host();
         if (!g_vfs) return 1;
         if (!tui_mode)
-            printf("Z.E.R.O.S Shell v0.5 — modo host\n");
+            printf("Z.E.R.O.S Shell v0.5 - host mode\n");
     }
 
     if (!tui_mode)

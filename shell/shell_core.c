@@ -250,9 +250,9 @@ int shell_alias_main(char **args) {
         strncat(cmd, args[i], sizeof(cmd) - strlen(cmd) - 1);
     }
     if (shell_alias_set(args[1], cmd) != 0)
-        fprintf(stderr, "alias: tabla llena o nombre inválido\n");
+        fprintf(stderr, "alias: table full or invalid name\n");
     else
-        printf("alias: %s → %s\n", args[1], cmd);
+        printf("alias: %s -> %s\n", args[1], cmd);
     return 1;
 }
 
@@ -426,7 +426,7 @@ int pager_line(void) {
     if (++pg_count < pg_rows) return 1;
 
     pg_count = 0;
-    printf("\033[7m  Más (Enter continúa, q sale) \033[m");
+    printf("\033[7m  More (Enter continues, q quits) \033[m");
     fflush(stdout);
     char resp[16] = {0};
     if (fgets(resp, sizeof(resp), stdin) != NULL) {

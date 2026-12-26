@@ -38,7 +38,7 @@ O=$(run "mkdir -p dir1/dir2 2>/dev/null\ncd dir1/dir2\npwd\n");  has "pwd tras c
 O=$(run "cd /tmp/zeros-shell-test/dir1/dir2\ncd ../\npwd\n");  has "cd .. normaliza" "dir1" "$(echo "$O" | tr '\n' ' ')"
 O=$(run "echo copiado > c1.txt\n"); O=$(run "cp c1.txt c2.txt\n"); O=$(run "cat c2.txt\necho __FIN__\n");  chk "cp + cat" "copiado" "$(echo "$O" | grep -B1 '__FIN__' | head -1)"
 O=$(run "mv c2.txt c3.txt\n"); O=$(run "stat c3.txt\n");  has "mv + stat" "c3.txt" "$(echo "$O" | tr '\n' ' ')"
-O=$(run "df\n");  has "df muestra libres" "libres" "$(echo "$O" | tr '\n' ' ')"
+O=$(run "df\n");  has "df muestra libres" "free" "$(echo "$O" | tr '\n' ' ')"
 
 echo "=== Historial persistente ==="
 run "echo primera\nexit\n" > /dev/null
@@ -68,7 +68,7 @@ O=$(runv "mkdir /docs\nwrite /docs/nota.txt texto de prueba\ncat /docs/nota.txt\
 O=$(runv "ls /docs\n");  has "VFS: ls" "nota.txt" "$(echo "$O" | tr '\n' ' ')"
 O=$(runv "touch /x1.txt /x2.txt\necho *.txt\n");  has "VFS: globbing" "x1.txt x2.txt" "$(echo "$O" | tr '\n' ' ')"
 O=$(runv "write /d.txt ab cd\ncat /d.txt | wc -c\n");  chk "VFS: pipe a wc -c (5 + \\n de cat)" "6" "$(echo "$O" | grep -oE '^ *[0-9]+ *$' | tr -d ' ' | head -1)"
-O=$(runv "df\n");  has "VFS: df" "libres" "$(echo "$O" | tr '\n' ' ')"
+O=$(runv "df\n");  has "VFS: df" "free" "$(echo "$O" | tr '\n' ' ')"
 unset ZEROS_NO_FUSE
 
 echo

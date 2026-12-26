@@ -48,10 +48,10 @@ static const char *find_disk(void) {
 }
 
 /* Inserta un módulo del kernel usando BusyBox insmod.
- * Falla silenciosamente si el módulo no existe o ya está cargado. */
+ * Falla silenciosamente si el módulo not found o ya está cargado. */
 static void load_module(const char *path) {
     struct stat st;
-    if (stat(path, &st) != 0) return;   /* no existe → saltar */
+    if (stat(path, &st) != 0) return;   /* not found → saltar */
     pid_t pid = fork();
     if (pid == 0) {
         char *argv[] = { "/bin/busybox", "insmod", (char *)path, NULL };
@@ -77,14 +77,14 @@ int main(void) {
     printf("  \033[1;32m ███╔╝  ██╔══╝  ██╔══██╗██║   ██║╚════██║\033[0m\n");
     printf("  \033[1;32m███████╗███████╗██║  ██║╚██████╔╝███████║\033[0m\n");
     printf("  \033[1;32m╚══════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝\033[0m\n");
-    printf("\n  Z.E.R.O.S init — arrancando...\n\n");
+    printf("\n  Z.E.R.O.S init - booting...\n\n");
 
     /* ── Montar sistemas de archivos virtuales ────────────── */
     if (mount("proc",     "/proc", "proc",     0, NULL) < 0) perror("init: mount /proc");
     if (mount("sysfs",    "/sys",  "sysfs",    0, NULL) < 0) perror("init: mount /sys");
     if (mount("devtmpfs", "/dev",  "devtmpfs", 0, NULL) < 0) perror("init: mount /dev");
 
-    printf("  Sistemas de archivos virtuales montados.\n");
+    printf("  Virtual filesystems mounted.\n");
 
     /* ── Cargar mapa de teclado español ─────────────────────
      * BusyBox loadkmap lee un mapa binario desde stdin. */
@@ -120,7 +120,7 @@ int main(void) {
      * Los .ko los copia build.sh desde el host a /lib/modules/.
      * Si un módulo ya está compilado dentro del kernel, insmod
      * falla silenciosamente — no es un error. */
-    printf("  Cargando drivers de almacenamiento...\n");
+    printf("  Loading storage drivers...\n");
     load_module("/lib/modules/scsi_mod.ko");
     load_module("/lib/modules/libata.ko");
     load_module("/lib/modules/libahci.ko");
@@ -145,9 +145,9 @@ int main(void) {
     char disk_arg[32] = "";
     if (disk) {
         strncpy(disk_arg, disk, sizeof(disk_arg) - 1);
-        printf("  Disco detectado: %s\n", disk_arg);
+        printf("  Disk detected: %s\n", disk_arg);
     } else {
-        printf("  Aviso: no se encontro disco — arrancando sin filesystem.\n");
+        printf("  Warning: no disk found - booting without a filesystem.\n");
     }
 
     /* ── Comprobar si el disco tiene formato ZEROS ──────────
@@ -170,8 +170,8 @@ int main(void) {
 
         if (magic != 0x5A45524F) {
             printf("  \033[1;33mAviso: el disco %s no tiene formato ZEROS.\033[0m\n", disk);
-            printf("  Se formateará perdiendo todos los datos actuales.\n");
-            printf("  ¿Formatear ahora? [s/N]: ");
+            printf("  It will be formatted, losing all current data.\n");
+            printf("  Format now? [y/N]: ");
             fflush(stdout);
 
             char resp[8] = {0};
@@ -279,7 +279,7 @@ int main(void) {
      *
      * VirtualBox NAT siempre asigna la misma dirección (10.0.2.15).
      * Configuramos la interfaz directamente sin depender de DHCP. */
-    printf("  Levantando red...\n");
+    printf("  Bringing up network...\n");
     load_module("/lib/modules/e1000.ko");
 
     static const char *net_cmds[][8] = {
@@ -314,10 +314,10 @@ int main(void) {
             fprintf(resolv, "nameserver 8.8.8.8\n");
             fclose(resolv);
         }
-        printf("  Red %s.\n", net_ok ? "lista (segundo plano)" : "con errores");
+        printf("  Network %s.\n", net_ok ? "lista (segundo plano)" : "con errores");
         _exit(0);
     }
-    printf("  Red: subiendo en segundo plano...\n");
+    printf("  Network: coming up in background...\n");
 
     /* ── GPU virtual → framebuffer → fbcon a 1024x768 ──
      * La consola VGA de texto (24x80, sin ops de fuente) es el cuello
@@ -339,13 +339,13 @@ int main(void) {
             int st;
             waitpid(pid, &st, 0);
             if (WIFEXITED(st) && WEXITSTATUS(st) == 0)
-                printf("  Fuente 8px cargada: consola 80x50.\n");
+                printf("  8px font loaded: console 80x50.\n");
             else
-                printf("  AVISO: setfont fallo (consola 80x25, simbolos ASCII).\n");
+                printf("  WARNING: setfont failed (console 80x25, ASCII symbols).\n");
         }
     }
 
-    printf("  Lanzando shell...\n\n");
+    printf("  Launching shell...\n\n");
 
     /* ── Lanzar la shell en bucle ────────────────────────────
      *
@@ -416,7 +416,7 @@ int main(void) {
         /* Esperar a que zeros termine */
         int status;
         waitpid(pid, &status, 0);
-        printf("\n  init: shell terminada — reiniciando...\n\n");
+        printf("\n  init: shell exited - restarting...\n\n");
         sleep(1);
     }
 

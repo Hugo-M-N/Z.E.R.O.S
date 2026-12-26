@@ -217,7 +217,7 @@ static const char *find_zeros_disk(void) {
 int main(void) {
     const char *disk = find_zeros_disk();
     if (!disk) {
-        fprintf(stderr, "upgrade: no se encontró ningún disco ZEROS\n");
+        fprintf(stderr, "upgrade: no ZEROS disk found\n");
         return 1;
     }
 
@@ -286,8 +286,8 @@ int main(void) {
     zeros_mount_close(mnt);
 
     printf("\nupgrade: %d compilados, %d errores\n", ok, fail);
-    printf("\n\033[1;33mAviso:\033[0m la shell (zeros) no se recompila aquí — depende de\n");
-    printf("readline/ncurses que son incompatibles con musl dentro de la VM.\n");
-    printf("Para actualizar la shell ejecuta: \033[1mzeros_shell_update\033[0m\n\n");
+    printf("\n\033[1;33mWarning:\033[0m the shell (zeros) is not rebuilt here - it depends on\n");
+    printf("readline/ncurses which are incompatible with musl inside the VM.\n");
+    printf("To update the shell run: \033[1mzeros_shell_update\033[0m\n\n");
     return fail ? 1 : 0;
 }

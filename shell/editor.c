@@ -448,7 +448,7 @@ static void editor_draw(EditorState *e) {
 
     /* ── Barra de estado (fondo invertido) ── */
     rb_append(&rb, "\033[7m", 4);
-    int slen = snprintf(buf, sizeof(buf), " %s%s — %d líneas  %d:%d",
+    int slen = snprintf(buf, sizeof(buf), " %s%s - %d lines  %d:%d",
                         e->filename[0] ? e->filename : "sin nombre",
                         e->dirty ? " [+]" : "",
                         e->nlines, e->cy + 1, e->cx + 1);
@@ -461,7 +461,7 @@ static void editor_draw(EditorState *e) {
     rb_append(&rb, "\033[K", 3);
     const char *hint = (e->statusmsg[0])
                      ? e->statusmsg
-                     : "  Ctrl+S guardar  Ctrl+Q salir  Ctrl+F buscar  Ctrl+Z deshacer";
+                     : "  Ctrl+S save  Ctrl+Q quit  Ctrl+F find  Ctrl+Z undo";
     int hlen = (int)strlen(hint);
     if (hlen > e->screencols) hlen = e->screencols;
     rb_append(&rb, hint, hlen);
@@ -482,7 +482,7 @@ static void editor_draw(EditorState *e) {
 static void editor_save(EditorState *e) {
     if (!e->filename[0]) {
         snprintf(e->statusmsg, sizeof(e->statusmsg),
-                 "  Sin nombre de archivo — no se puede guardar");
+                 "  Unnamed file - cannot save");
         return;
     }
 
@@ -491,7 +491,7 @@ static void editor_save(EditorState *e) {
     for (int i = 0; i < e->nlines; i++) total += e->lines[i].len + 1; /* +1 por \n */
 
     char *buf = malloc(total + 1);
-    if (!buf) { snprintf(e->statusmsg, sizeof(e->statusmsg), "  Error: sin memoria"); return; }
+    if (!buf) { snprintf(e->statusmsg, sizeof(e->statusmsg), "  Error: out of memory"); return; }
 
     int off = 0;
     for (int i = 0; i < e->nlines; i++) {
@@ -505,10 +505,10 @@ static void editor_save(EditorState *e) {
         e->dirty = 0;
         e->quit_confirm = 1;
         snprintf(e->statusmsg, sizeof(e->statusmsg),
-                 "  Guardado: %d bytes", off);
+                 "  Saved: %d bytes", off);
     } else {
         snprintf(e->statusmsg, sizeof(e->statusmsg),
-                 "  Error al guardar");
+                 "  Save error");
     }
     free(buf);
 }
@@ -598,7 +598,7 @@ static void editor_snap_push(EditorState *e) {
 static void editor_snap_pop(EditorState *e) {
     if (e->undo_count == 0) {
         snprintf(e->statusmsg, sizeof(e->statusmsg),
-                 "  Nada que deshacer");
+                 "  Nothing to undo");
         return;
     }
 
@@ -630,10 +630,7 @@ static void editor_snap_pop(EditorState *e) {
     e->undo_stack[idx].text = NULL;
 
     snprintf(e->statusmsg, sizeof(e->statusmsg),
-             "  Deshacer — %d nivel%s restante%s",
-             e->undo_count,
-             e->undo_count == 1 ? "" : "es",
-             e->undo_count == 1 ? "" : "s");
+             "  Undo - %d level(s) left", e->undo_count);
 }
 
 /* ── Búsqueda ────────────────────────────────────────────
@@ -704,7 +701,7 @@ static void editor_find(EditorState *e) {
 
     while (1) {
         snprintf(e->statusmsg, sizeof(e->statusmsg),
-                 "  Buscar: %s  [↓ siguiente  ↑ anterior  ESC cancelar]",
+                 "  Find: %s  [Down next  Up prev  ESC cancel]",
                  query);
         editor_draw(e);
 
@@ -753,7 +750,7 @@ static void editor_process_key(EditorState *e, int key) {
         case CTRL_KEY('q'):
             if (e->dirty && e->quit_confirm > 0) {
                 snprintf(e->statusmsg, sizeof(e->statusmsg),
-                         "  Hay cambios sin guardar. Ctrl+Q otra vez para salir sin guardar.");
+                         "  Unsaved changes. Ctrl+Q again to quit without saving.");
                 e->quit_confirm--;
             } else {
                 e->should_quit = 1;

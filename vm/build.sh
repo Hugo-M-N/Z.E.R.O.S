@@ -170,13 +170,13 @@ mkdir -p "$PROJECT/bin"
 cp "$BUILD_DIR/zeros" "$PROJECT/bin/zeros"
 echo "    $PROJECT/bin/zeros actualizado — haz commit+push para distribuirlo."
 
-echo "==> Preparando disco ZEROS..."
+echo "==> Preparing ZEROS disk..."
 cd "$PROJECT/fs"
 if [ ! -f "$SCRIPT_DIR/disk.img" ]; then
     echo "    Primera vez — formateando disco nuevo (8 MB)..."
     "$BUILD_DIR/zeros_format" "$SCRIPT_DIR/disk.img" 8M
 else
-    echo "    Disco existente conservado (los datos persisten)."
+    echo "    Existing disk kept (data persists)."
 fi
 
 echo "==> Buscando BusyBox estático..."
@@ -234,7 +234,7 @@ cp "$PROJECT/fs/zeros_populate.c"  "$INITRAMFS/usr/src/zeros/fs/"
 cp "$PROJECT/fs/zeros_fuse.c"      "$INITRAMFS/usr/src/zeros/fs/"
 cp "$PROJECT/vm/init.c"            "$INITRAMFS/usr/src/zeros/vm/"
 cp "$PROJECT/vm/build.sh"          "$INITRAMFS/usr/src/zeros/vm/"
-echo "    Fuentes incluidas."
+echo "    System sources included."
 
 echo "==> Creando symlinks de BusyBox..."
 for tool in sh ash make find grep sed awk cut sort uniq \
@@ -246,9 +246,9 @@ for tool in sh ash make find grep sed awk cut sort uniq \
     fi
 done
 
-echo "==> Copiando módulos de almacenamiento del kernel..."
-# El kernel de Ubuntu compila ahci, virtio_blk, etc. como módulos.
-# Los copiamos al initramfs para poder cargarlos con insmod en arranque.
+echo "==> Copying kernel storage modules..."
+# The kernel builds ahci, virtio_blk, etc. as modules.
+# Copied to the initramfs to insmod them at boot.
 KVER=$(ls /lib/modules/ | sort -V | tail -1)
 KMOD="/lib/modules/$KVER"
 mkdir -p "$INITRAMFS/lib/modules"
@@ -260,7 +260,7 @@ for name in scsi_mod libata libahci ahci ata_piix sd_mod virtio virtio_blk e1000
         \( -name "${name}.ko" -o -name "${name}.ko.gz" -o -name "${name}.ko.zst" \) \
         2>/dev/null | head -1)
     if [ -z "$found" ]; then
-        echo "    (no encontrado: $name — puede estar compilado en el kernel)"
+        echo "    (not found: $name - may be built into the kernel)"
         continue
     fi
     # Descomprimir según extensión y copiar como .ko plano
@@ -286,7 +286,7 @@ for ko in "$GPU_SRC/drm/virtio/virtio-gpu.ko.zst" "$DMA_BUF"; do
     echo "    $base ($(du -sh "$GPU_DST/$base" | cut -f1))"
 done
 
-echo "==> Añadiendo curl (descargas HTTPS)..."
+echo "==> Adding curl (HTTPS downloads)..."
 CURL_BIN=$(command -v curl 2>/dev/null || true)
 if [ -z "$CURL_BIN" ]; then
     echo "  ERROR: curl no encontrado (pacman -S curl / apt-get install curl)"
@@ -302,7 +302,7 @@ ldd "$CURL_BIN" | grep -o '/[^ ]*' | while read -r lib; do
 done
 echo "    curl listo: $(du -sh "$INITRAMFS/bin/curl" | cut -f1)"
 
-echo "    Copiando librerías de la shell (readline, ncurses, glibc)..."
+echo "    Copying shell libraries (readline, ncurses, glibc)..."
 ldd "$BUILD_DIR/zeros" | grep -o '/[^ ]*' | while read -r lib; do
     [ -f "$lib" ] || continue
     dest_dir="$INITRAMFS$(dirname "$lib")"
@@ -330,7 +330,7 @@ ldd "$BUILD_DIR/zeros_fuse" | grep -o '/[^ ]*' | while read -r lib; do
     mkdir -p "$dest_dir"
     cp -n "$lib" "$dest_dir/"
 done
-echo "    FUSE runtime listo."
+echo "    FUSE runtime ready."
 
 echo "==> Añadiendo readline y ncurses (para recompilar la shell con TCC)..."
 # Headers — TCC los necesita para compilar shell.c
@@ -357,10 +357,10 @@ for libname in readline ncurses tinfo; do
     fi
 done
 if [ -n "$missing_static" ]; then
-    echo "    Aviso: faltan libs estáticas: $missing_static"
+    echo "    Warning: missing static libs: $missing_static"
     echo "    (pacman -S ncurses readline / apt-get install lib${missing_static}-dev)"
 fi
-echo "    readline y ncurses listos."
+echo "    readline and ncurses ready."
 
 echo "==> Copiando terminfo (ncurses lo necesita para la TUI)..."
 mkdir -p "$INITRAMFS/usr/share/terminfo"
@@ -370,7 +370,7 @@ for sub in l v; do
 done
 echo "    terminfo listo: $(du -sh "$INITRAMFS/usr/share/terminfo" 2>/dev/null | cut -f1)"
 
-echo "==> Fuente 8px para consola 80×50 (el doble de líneas)..."
+echo "==> 8px font for the 80x50 console (double the lines)..."
 SETFONT_BIN=$(command -v setfont 2>/dev/null || true)
 if [ -n "$SETFONT_BIN" ]; then
     cp "$SETFONT_BIN" "$INITRAMFS/bin/setfont"
@@ -381,7 +381,7 @@ if [ -n "$SETFONT_BIN" ]; then
         mkdir -p "$dest_dir"
         cp -n "$lib" "$dest_dir/"
     done
-    echo "    setfont real copiado (el de busybox no redimensiona)"
+    echo "    real setfont copied (busybox one doesn't resize)"
 fi
 # SOLO fuentes de 512 glifos con tabla Unicode verificada: una fuente de
 # 256 glifos sin │ ─ produce "errores gráficos" que no son reales.
@@ -390,8 +390,8 @@ for cand in LatArCyrHeb-08.psfu.gz; do
     [ -f "/usr/share/kbd/consolefonts/$cand" ] && { FONT8="/usr/share/kbd/consolefonts/$cand"; break; }
 done
 if [ -z "$FONT8" ]; then
-    echo "  ERROR: no hay fuente 512-glifos (LatArCyrHeb-08) en /usr/share/kbd/consolefonts"
-    echo "         La consola queda en el default 80×25 con símbolos ASCII."
+    echo "  ERROR: no 512-glyph font (LatArCyrHeb-08) found in /usr/share/kbd/consolefonts"
+    echo "         The console stays at the default 80x25 with ASCII symbols."
 else
     mkdir -p "$INITRAMFS/share/fonts"
     zcat "$FONT8" > "$INITRAMFS/share/fonts/consolefont.psfu"
@@ -408,13 +408,13 @@ ok_tabla = all(ch in texto for ch in necesarios)
 if not (ok_hdr and ok_tabla):
     print(f"VALIDACION_FALLO glifos={length} tabla={'ok' if ok_tabla else 'incompleta'}")
     sys.exit(1)
-print("VALIDACION_OK 512 glifos, tabla Unicode con caja+acentos")
+print("VALIDATION_OK 512 glyphs, Unicode table with box-drawing+accents")
 PYVAL
     then
-        echo "    fuente verificada: $(basename "$FONT8") (512 glifos, 80×50)"
+        echo "    font verified: $(basename "$FONT8") (512 glifos, 80×50)"
     else
         rm -f "$INITRAMFS/share/fonts/consolefont.psfu"
-        echo "  ERROR: la fuente no pasa la validación (512 glifos + símbolos) — no se instala"
+        echo "  ERROR: the font failed validation (512 glyphs + symbols) - not installed"
     fi
 fi  # [ -z FONT8 ]
 
@@ -429,7 +429,7 @@ if [ -n "$CA_BUNDLE" ]; then
     cp "$CA_BUNDLE" "$INITRAMFS/etc/ssl/certs/ca-certificates.crt"
     echo "    CA bundle: $(du -sh "$INITRAMFS/etc/ssl/certs/ca-certificates.crt" | cut -f1)"
 else
-    echo "    Aviso: no se encontró bundle CA — HTTPS puede fallar"
+    echo "    Warning: no CA bundle found - HTTPS may fail"
 fi
 
 echo "==> Creando script DHCP (udhcpc)..."
@@ -449,7 +449,7 @@ esac
 exit 0
 EOF
 chmod +x "$INITRAMFS/usr/share/udhcpc/default.script"
-echo "    Script DHCP listo."
+echo "    DHCP script ready."
 
 echo "==> Generando mapa de teclado español..."
 mkdir -p "$INITRAMFS/etc"
@@ -483,7 +483,7 @@ done
 TCC_INC=$(find /usr/lib/tcc /usr/local/lib/tcc -maxdepth 1 -name "include" -type d 2>/dev/null | head -1)
 [ -n "$TCC_INC" ] && { mkdir -p "$INITRAMFS/usr/lib/tcc"; cp -r "$TCC_INC" "$INITRAMFS/usr/lib/tcc/"; }
 
-echo "    TCC listo: $(du -sh "$INITRAMFS/bin/tcc" | cut -f1)"
+echo "    TCC ready: $(du -sh "$INITRAMFS/bin/tcc" | cut -f1)"
 
 echo "==> Incluyendo musl libc (librería estándar C)..."
 MUSL_INC=$(find /usr/include -maxdepth 1 -name "*-linux-musl" -type d 2>/dev/null | head -1)
@@ -511,7 +511,7 @@ for dst in "$INITRAMFS/usr/lib64" "$INITRAMFS/usr/lib/x86_64-linux-gnu"; do
     LIBTCC1=$(find /usr/lib/tcc /usr/lib -maxdepth 2 -name "libtcc1.a" 2>/dev/null | head -1)
     [ -n "$LIBTCC1" ] && cp "$LIBTCC1" "$dst/"
 done
-echo "    musl incluido: $(du -sh "$INITRAMFS/usr/lib/musl" | cut -f1)"
+echo "    musl included: $(du -sh "$INITRAMFS/usr/lib/musl" | cut -f1)"
 
 echo "==> Empaquetando initramfs.img..."
 cd "$INITRAMFS"
@@ -527,10 +527,10 @@ if [ -n "$KERNEL" ] && [ -r "$KERNEL" ]; then
     cp "$KERNEL" "$OUT_KERNEL"
 elif [ -n "$KERNEL" ]; then
     sudo cp "$KERNEL" "$OUT_KERNEL" 2>/dev/null \
-        || echo "    Aviso: kernel.img sin actualizar (sin permisos para $KERNEL; se mantiene el anterior)"
+        || echo "    Warning: kernel.img not updated (no permission for $KERNEL; keeping the previous one)"
     sudo chmod 644 "$OUT_KERNEL" 2>/dev/null || true
 else
-    echo "    Aviso: no hay /boot/vmlinuz-* visible; se mantiene el kernel.img anterior"
+    echo "    Warning: no /boot/vmlinuz-* visible; keeping the previous kernel.img"
 fi
 
 # ── ISO arrancable para VirtualBox ───────────────────────────
@@ -607,9 +607,9 @@ echo "    disco:     $SCRIPT_DIR/disk.img"
 [ -f "$OUT_ISO" ] && echo "    ISO:       $OUT_ISO"
 echo ""
 echo "==> VirtualBox — configuración de la VM:"
-echo "    1. Nueva VM: Linux 64-bit, 256 MB RAM, sin disco duro"
-echo "    2. Almacenamiento → Controlador IDE → añadir zeros.iso como CD"
-echo "    3. Almacenamiento → Controlador SATA → añadir disco existente → disk.img"
-echo "       (Tipo: AHCI/Normal — NO VirtIO — formato: RAW)"
-echo "    4. Sistema → Orden de arranque: CD primero"
+echo "    1. New VM: Linux 64-bit, 256 MB RAM, no hard disk"
+echo "    2. Storage -> IDE Controller -> add zeros.iso as CD"
+echo "    3. Storage -> SATA Controller -> add existing disk -> disk.img"
+echo "       (Type: AHCI/Normal - NOT VirtIO - format: RAW)"
+echo "    4. System -> Boot order: CD first"
 echo ""

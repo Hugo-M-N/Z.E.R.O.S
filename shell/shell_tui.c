@@ -139,7 +139,7 @@ static void tui_init(tui_state_t *st) {
     if (st->sidebar_visible) {
         tui_panel_t *sb = &st->panels[PANEL_SIDEBAR];
         tui_panel_init(sb, PANEL_SIDEBAR, PANEL_POS_LEFT,
-                       st->sidebar_w, "Archivos");
+                       st->sidebar_w, "Files");
         sb->visible = 1;
         sb->win = newwin(avail_h, st->sidebar_w, status_h, term_w);
         tui_sidebar_populate_files(sb, ".");
@@ -398,7 +398,7 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
     switch (ch) {
         case KEY_F(1):
             /* Help: mostrar overlay */
-            tui_notif_add(st, NOTIF_INFO, "F1=Ayuda, F2=Panel, F3=Modo, F4=Config");
+            tui_notif_add(st, NOTIF_INFO, "F1=Help, F2=Panel, F3=Mode, F4=Config");
             return 0;
 
         case KEY_F(2): {
@@ -431,7 +431,7 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
             /* Cycle modes */
             st->config.mode = (st->config.mode + 1) % TUI_MODE_COUNT;
             char msg[64];
-            snprintf(msg, sizeof(msg), "Modo: %s", tui_mode_name(st->config.mode));
+            snprintf(msg, sizeof(msg), "Mode: %s", tui_mode_name(st->config.mode));
             tui_notif_add(st, NOTIF_SYSTEM, msg);
 
             /* Aplicar cambio de modo */
@@ -562,7 +562,7 @@ int tui_input_handle_key(tui_state_t *st, int ch) {
             st->input_buf[0] = '\0';
             st->input_len = 0;
             st->input_cursor = 0;
-            scrollback_add(st, "Ctrl+C — línea limpia");
+            scrollback_add(st, "Ctrl+C - line cleared");
             st->needs_redraw = 1;
             return 0;
 
@@ -778,7 +778,7 @@ void shell_tui_run(shell_readline_fn fn) {
             st->input_buf[0] = '\0';
             st->input_len = 0;
             st->input_cursor = 0;
-            scrollback_add(st, "Ctrl+C — línea limpia");
+            scrollback_add(st, "Ctrl+C - line cleared");
             st->needs_redraw = 1;
             continue;
         }
@@ -844,7 +844,7 @@ void shell_tui_run(shell_readline_fn fn) {
             if (strcmp(first_word, "shutdown") == 0) {
                 /* Apagar directamente: el builtin pregunta por stdin y
                  * en el padre del TUI eso roba teclas al getch */
-                scrollback_add(st, "Apagando el sistema...");
+                scrollback_add(st, "Shutting down...");
                 tui_capture_stop();
                 endwin();
                 sync();
@@ -856,7 +856,7 @@ void shell_tui_run(shell_readline_fn fn) {
                 char epath[256] = "";
                 sscanf(cmd_buf, "%*s %255s", epath);
                 if (!epath[0]) {
-                    scrollback_add(st, "edit: uso: edit <fichero>");
+                    scrollback_add(st, "edit: usage: edit <file>");
                     continue;
                 }
                 if (epath[0]) {

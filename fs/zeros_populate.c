@@ -13,7 +13,7 @@
  *       /sys/src/fs/zeros_fs.h /sys/src/fs/zeros_fs.h
  *
  * Los directorios destino deben existir ya en el disco (los crea
- * zeros_format a través de ZEROS_INITIAL_DIRS). Si no existen, se
+ * zeros_format a través de ZEROS_INITIAL_DIRS). Si not foundn, se
  * intenta crearlos; los errores se muestran pero no detienen el proceso.
  */
 
@@ -70,7 +70,7 @@ static uint8_t *read_linux_file(const char *path, uint32_t *out_len) {
     rewind(f);
 
     if (len <= 0 || len > 8 * 1024 * 1024) {
-        fprintf(stderr, "zeros_populate: '%s' vacío o demasiado grande\n", path);
+        fprintf(stderr, "zeros_populate: '%s' empty or too large\n", path);
         fclose(f);
         return NULL;
     }
@@ -111,7 +111,7 @@ int main(int argc, char *argv[]) {
         /* "-" como origen: crear archivo vacío sin contenido */
         if (strcmp(linux_src, "-") == 0) {
             zeros_touch(mnt, zeros_dest);
-            printf("  [OK] %s (vacío)\n", zeros_dest);
+            printf("  [OK] %s (empty)\n", zeros_dest);
             ok++;
             continue;
         }
@@ -133,6 +133,6 @@ int main(int argc, char *argv[]) {
 
     zeros_mount_close(mnt);
 
-    printf("  %d copiados, %d errores\n", ok, fail);
+    printf("  %d copied, %d errors\n", ok, fail);
     return fail ? 1 : 0;
 }

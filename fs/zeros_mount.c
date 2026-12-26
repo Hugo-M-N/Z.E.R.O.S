@@ -281,11 +281,11 @@ static int dir_add_entry(zeros_mount_t *mnt, uint32_t dir_ino,
 
     /* Sin hueco: nuevo bloque */
     if (dir_total >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
-        fprintf(stderr, "zeros_mount: directorio lleno\n"); return -1;
+        fprintf(stderr, "zeros_mount: directory full\n"); return -1;
     }
     uint32_t new_blk = alloc_block(mnt);
     if (new_blk == UINT32_MAX) {
-        fprintf(stderr, "zeros_mount: disco lleno\n"); return -1;
+        fprintf(stderr, "zeros_mount: disk full\n"); return -1;
     }
     memset(buf, 0xFF, ZEROS_BLOCK_SIZE);
     zeros_dirent *entries = (zeros_dirent *)buf;
@@ -297,7 +297,7 @@ static int dir_add_entry(zeros_mount_t *mnt, uint32_t dir_ino,
 
     if (add_extent(mnt, &dir, new_blk, 1) < 0) {
         free_block(mnt, new_blk);
-        fprintf(stderr, "zeros_mount: no se puede añadir extent\n"); return -1;
+        fprintf(stderr, "zeros_mount: cannot add extent\n"); return -1;
     }
     dir.size  += sizeof(zeros_dirent);
     dir.mtime  = (int64_t)time(NULL);
@@ -360,7 +360,7 @@ static int dir_is_empty(zeros_mount_t *mnt, uint32_t dir_ino) {
 /*
  * Resuelve un path (absoluto o relativo) a un número de inodo.
  * Absoluto si empieza por '/', relativo al cwd si no.
- * Devuelve UINT32_MAX si no existe.
+ * Devuelve UINT32_MAX si not found.
  */
 static uint32_t resolve_path(zeros_mount_t *mnt, const char *path) {
     if (path == NULL || path[0] == '\0') return mnt->cwd_ino;
@@ -452,7 +452,7 @@ zeros_mount_t *zeros_mount_open(const char *disk_path) {
     memcpy(&mnt->sb, sb_buf, sizeof(mnt->sb));
 
     if (mnt->sb.magic != ZEROS_MAGIC) {
-        fprintf(stderr, "zeros_mount: numero magico invalido — ejecuta zeros_fsck\n");
+        fprintf(stderr, "zeros_mount: invalid magic number - run zeros_fsck\n");
         close(mnt->fd); free(mnt); return NULL;
     }
 
@@ -505,12 +505,12 @@ int zeros_cd(zeros_mount_t *mnt, const char *path) {
 
     uint32_t ino = resolve_path(mnt, target);
     if (ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: cd: '%s': no existe\n", target); return -1;
+        fprintf(stderr, "zeros: cd: '%s': not found\n", target); return -1;
     }
     zeros_inode inode;
     if (read_inode(mnt, ino, &inode) < 0) return -1;
     if (!ZEROS_IS_DIR(inode.mode)) {
-        fprintf(stderr, "zeros: cd: '%s': no es un directorio\n", target); return -1;
+        fprintf(stderr, "zeros: cd: '%s': not a directory\n", target); return -1;
     }
 
     mnt->cwd_ino = ino;
@@ -556,12 +556,12 @@ int zeros_ls(zeros_mount_t *mnt, const char *path) {
     const char *target = (path && path[0]) ? path : mnt->cwd_path;
     uint32_t dir_ino = resolve_path(mnt, target);
     if (dir_ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: ls: '%s': no existe\n", target); return -1;
+        fprintf(stderr, "zeros: ls: '%s': not found\n", target); return -1;
     }
     zeros_inode dir;
     if (read_inode(mnt, dir_ino, &dir) < 0) return -1;
     if (!ZEROS_IS_DIR(dir.mode)) {
-        fprintf(stderr, "zeros: ls: '%s': no es un directorio\n", target); return -1;
+        fprintf(stderr, "zeros: ls: '%s': not a directory\n", target); return -1;
     }
 
     printf("  %-20s  %-5s  %s\n", "nombre", "tipo", "tamano");
@@ -591,12 +591,12 @@ int zeros_ls(zeros_mount_t *mnt, const char *path) {
 int zeros_cat(zeros_mount_t *mnt, const char *path) {
     uint32_t ino = resolve_path(mnt, path);
     if (ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: cat: '%s': no existe\n", path); return -1;
+        fprintf(stderr, "zeros: cat: '%s': not found\n", path); return -1;
     }
     zeros_inode inode;
     if (read_inode(mnt, ino, &inode) < 0) return -1;
     if (ZEROS_IS_DIR(inode.mode)) {
-        fprintf(stderr, "zeros: cat: '%s': es un directorio\n", path); return -1;
+        fprintf(stderr, "zeros: cat: '%s': is a directory\n", path); return -1;
     }
 
     uint64_t remaining = inode.size;
@@ -619,14 +619,14 @@ int zeros_cat(zeros_mount_t *mnt, const char *path) {
 int zeros_stat_path(zeros_mount_t *mnt, const char *path) {
     uint32_t ino = resolve_path(mnt, path);
     if (ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: stat: '%s': no existe\n", path); return -1;
+        fprintf(stderr, "zeros: stat: '%s': not found\n", path); return -1;
     }
     zeros_inode inode;
     if (read_inode(mnt, ino, &inode) < 0) return -1;
 
     printf("  inodo    : %u\n", ino);
     printf("  tipo     : %s\n", ZEROS_IS_DIR(inode.mode) ? "directorio" : "archivo");
-    printf("  tamaño   : %llu bytes\n", (unsigned long long)inode.size);
+    printf("  size     : %llu bytes\n", (unsigned long long)inode.size);
     printf("  permisos : %04o\n", inode.mode & 0777u);
     printf("  links    : %u\n", inode.link_count);
     printf("  extents  : %u", inode.extent_count);
@@ -651,16 +651,16 @@ int zeros_mkdir(zeros_mount_t *mnt, const char *path) {
     char name[ZEROS_NAME_MAX + 1];
     uint32_t parent_ino = resolve_parent(mnt, path, name);
     if (parent_ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: mkdir: directorio padre no existe\n"); return -1;
+        fprintf(stderr, "zeros: mkdir: directorio padre not found\n"); return -1;
     }
     if (dir_lookup(mnt, parent_ino, name) != UINT32_MAX) {
         fprintf(stderr, "zeros: mkdir: '%s': ya existe\n", name); return -1;
     }
 
     uint32_t ino = alloc_inode(mnt);
-    if (ino == UINT32_MAX) { fprintf(stderr, "zeros: mkdir: inodos agotados\n"); return -1; }
+    if (ino == UINT32_MAX) { fprintf(stderr, "zeros: mkdir: inodes exhausted\n"); return -1; }
     uint32_t blk = alloc_block(mnt);
-    if (blk == UINT32_MAX) { fprintf(stderr, "zeros: mkdir: disco lleno\n"); return -1; }
+    if (blk == UINT32_MAX) { fprintf(stderr, "zeros: mkdir: disk full\n"); return -1; }
 
     int64_t now = (int64_t)time(NULL);
     zeros_inode inode;
@@ -711,11 +711,11 @@ int zeros_touch(zeros_mount_t *mnt, const char *path) {
     char name[ZEROS_NAME_MAX + 1];
     uint32_t parent_ino = resolve_parent(mnt, path, name);
     if (parent_ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: touch: directorio padre no existe\n"); return -1;
+        fprintf(stderr, "zeros: touch: directorio padre not found\n"); return -1;
     }
 
     uint32_t ino = alloc_inode(mnt);
-    if (ino == UINT32_MAX) { fprintf(stderr, "zeros: touch: inodos agotados\n"); return -1; }
+    if (ino == UINT32_MAX) { fprintf(stderr, "zeros: touch: inodes exhausted\n"); return -1; }
 
     int64_t now = (int64_t)time(NULL);
     zeros_inode inode;
@@ -762,7 +762,7 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
     }
     if (read_inode(mnt, ino, &inode) < 0) return -1;
     if (ZEROS_IS_DIR(inode.mode)) {
-        fprintf(stderr, "zeros: write: '%s': es un directorio\n", path); return -1;
+        fprintf(stderr, "zeros: write: '%s': is a directory\n", path); return -1;
     }
 
     /* ── FASE 1: datos nuevos en bloques frescos ── */
@@ -778,11 +778,11 @@ int zeros_write_file(zeros_mount_t *mnt, const char *path,
 
     while (written < len) {
         if (ndirect + nindirect >= ZEROS_MAX_DIRECT_EXTENTS + ZEROS_INDIRECT_EXTENTS) {
-            fprintf(stderr, "zeros: write: archivo demasiado grande\n");
+            fprintf(stderr, "zeros: write: file too large\n");
             goto rollback;
         }
         uint32_t blk = alloc_block(mnt);
-        if (blk == UINT32_MAX) { fprintf(stderr, "zeros: write: disco lleno\n"); goto rollback; }
+        if (blk == UINT32_MAX) { fprintf(stderr, "zeros: write: disk full\n"); goto rollback; }
 
         uint32_t chunk = len - written;
         if (chunk > ZEROS_BLOCK_SIZE) chunk = ZEROS_BLOCK_SIZE;
@@ -862,20 +862,20 @@ rollback:
 int zeros_rm(zeros_mount_t *mnt, const char *path) {
     uint32_t ino = resolve_path(mnt, path);
     if (ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: rm: '%s': no existe\n", path); return -1;
+        fprintf(stderr, "zeros: rm: '%s': not found\n", path); return -1;
     }
     if (ino == ZEROS_ROOT_INODE) {
-        fprintf(stderr, "zeros: rm: no se puede borrar root\n"); return -1;
+        fprintf(stderr, "zeros: rm: cannot remove root\n"); return -1;
     }
     if (ino == mnt->cwd_ino) {
-        fprintf(stderr, "zeros: rm: no se puede borrar el directorio actual\n"); return -1;
+        fprintf(stderr, "zeros: rm: cannot remove the current directory\n"); return -1;
     }
 
     zeros_inode inode;
     if (read_inode(mnt, ino, &inode) < 0) return -1;
 
     if (ZEROS_IS_DIR(inode.mode) && !dir_is_empty(mnt, ino)) {
-        fprintf(stderr, "zeros: rm: '%s': el directorio no esta vacio\n", path); return -1;
+        fprintf(stderr, "zeros: rm: '%s': directory not empty\n", path); return -1;
     }
 
     /* Liberar bloques de datos (incluye indirecto si existe) */
@@ -950,7 +950,7 @@ uint8_t *zeros_read_file(zeros_mount_t *mnt, const char *path, uint32_t *out_len
  * del prefijo ("k"), busca en ese directorio las entradas que empiecen
  * por el prefijo y las devuelve una a una.
  *
- * Si el match es un directorio añade '/' al final para que el usuario
+ * Si el match is a directory añade '/' al final para que el usuario
  * pueda seguir completando sin pulsar Tab de nuevo.
  * ══════════════════════════════════════════════════════════ */
 
@@ -1102,7 +1102,7 @@ int zeros_df(zeros_mount_t *mnt, uint64_t out[4]) {
 int zeros_chmod(zeros_mount_t *mnt, const char *path, uint32_t mode) {
     uint32_t ino = resolve_path(mnt, path);
     if (ino == UINT32_MAX) {
-        fprintf(stderr, "zeros: chmod: '%s': no existe\n", path); return -1;
+        fprintf(stderr, "zeros: chmod: '%s': not found\n", path); return -1;
     }
     zeros_inode inode;
     if (read_inode(mnt, ino, &inode) < 0) return -1;

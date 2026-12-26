@@ -39,7 +39,7 @@
 
 /* ── Leer REPO_URL de /etc/zeros.conf ───────────────────
  *
- * Si no existe el archivo o no tiene la clave, usa DEFAULT_URL.
+ * Si not found el archivo o no tiene la clave, usa DEFAULT_URL.
  */
 static void read_repo_url(zeros_mount_t *mnt, char *out, size_t sz) {
     strncpy(out, DEFAULT_URL, sz - 1);
@@ -83,7 +83,7 @@ static int wget(const char *url, const char *out_path) {
     waitpid(pid, &st, 0);
     int code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
     if (code != 0)
-        fprintf(stderr, "  curl salió con código %d\n", code);
+        fprintf(stderr, "  curl exited with code %d\n", code);
     return (code == 0) ? 0 : -1;
 }
 
@@ -129,7 +129,7 @@ static const char *find_zeros_disk(void) {
 int main(void) {
     const char *disk = find_zeros_disk();
     if (!disk) {
-        fprintf(stderr, "update: no se encontró ningún disco ZEROS\n");
+        fprintf(stderr, "update: no ZEROS disk found\n");
         return 1;
     }
 
@@ -141,7 +141,7 @@ int main(void) {
 
     char repo_url[512];
     read_repo_url(mnt, repo_url, sizeof(repo_url));
-    printf("zeros_update: repo → %s\n\n", repo_url);
+    printf("zeros_update: repo -> %s\n\n", repo_url);
 
     /* 1. Descargar el MANIFEST */
     char manifest_url[640];
@@ -199,7 +199,7 @@ int main(void) {
     unlink(TMP_FILE);
     zeros_mount_close(mnt);
 
-    printf("\nupdate: %d actualizados, %d errores\n", ok, fail);
+    printf("\nupdate: %d updated, %d errors\n", ok, fail);
     if (ok > 0)
         printf("Ejecuta 'upgrade' para recompilar.\n");
     return fail ? 1 : 0;
