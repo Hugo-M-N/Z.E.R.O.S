@@ -383,17 +383,40 @@ if [ -n "$SETFONT_BIN" ]; then
     done
     echo "    setfont real copiado (el de busybox no redimensiona)"
 fi
+# SOLO fuentes de 512 glifos con tabla Unicode verificada: una fuente de
+# 256 glifos sin │ ─ produce "errores gráficos" que no son reales.
 FONT8=""
-for cand in LatArCyrHeb-08.psfu.gz lat2-08.psfu.gz lat0-08.psfu.gz; do
+for cand in LatArCyrHeb-08.psfu.gz; do
     [ -f "/usr/share/kbd/consolefonts/$cand" ] && { FONT8="/usr/share/kbd/consolefonts/$cand"; break; }
 done
-if [ -n "$FONT8" ]; then
+if [ -z "$FONT8" ]; then
+    echo "  ERROR: no hay fuente 512-glifos (LatArCyrHeb-08) en /usr/share/kbd/consolefonts"
+    echo "         La consola queda en el default 80×25 con símbolos ASCII."
+else
     mkdir -p "$INITRAMFS/share/fonts"
     zcat "$FONT8" > "$INITRAMFS/share/fonts/consolefont.psfu"
-    echo "    fuente: $(basename "$FONT8") → 80×50 tras setfont"
-else
-    echo "    Aviso: sin fuente 8px — la consola queda en 80×25"
-fi
+    # Validación: 512 glifos + tabla Unicode (formato texto de kbd) con lo necesario
+    if python3 - "$INITRAMFS/share/fonts/consolefont.psfu" << 'PYVAL'
+import sys, struct
+d = open(sys.argv[1], 'rb').read()
+hdrsize, flags, length, charsize, height, width = struct.unpack('<6I', d[8:32])
+ok_hdr = length == 512 and charsize == 8
+t = d[hdrsize + length*charsize:]
+texto = t.decode('utf-8', errors='ignore')
+necesarios = ['\u2502', '\u2500', '\u250c', '\u00e1', '\u00fa', '\u00f1']
+ok_tabla = all(ch in texto for ch in necesarios)
+if not (ok_hdr and ok_tabla):
+    print(f"VALIDACION_FALLO glifos={length} tabla={'ok' if ok_tabla else 'incompleta'}")
+    sys.exit(1)
+print("VALIDACION_OK 512 glifos, tabla Unicode con caja+acentos")
+PYVAL
+    then
+        echo "    fuente verificada: $(basename "$FONT8") (512 glifos, 80×50)"
+    else
+        rm -f "$INITRAMFS/share/fonts/consolefont.psfu"
+        echo "  ERROR: la fuente no pasa la validación (512 glifos + símbolos) — no se instala"
+    fi
+fi  # [ -z FONT8 ]
 
 echo "==> Copiando certificados CA (HTTPS)..."
 mkdir -p "$INITRAMFS/etc/ssl/certs"

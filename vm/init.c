@@ -335,8 +335,14 @@ int main(void) {
             execve("/bin/busybox", sf_argv, sf_envp);
             _exit(1);
         }
-        if (pid > 0) waitpid(pid, NULL, 0);
-        printf("  Fuente 8px cargada: consola 80x50.\n");
+        if (pid > 0) {
+            int st;
+            waitpid(pid, &st, 0);
+            if (WIFEXITED(st) && WEXITSTATUS(st) == 0)
+                printf("  Fuente 8px cargada: consola 80x50.\n");
+            else
+                printf("  AVISO: setfont fallo (consola 80x25, simbolos ASCII).\n");
+        }
     }
 
     printf("  Lanzando shell...\n\n");
