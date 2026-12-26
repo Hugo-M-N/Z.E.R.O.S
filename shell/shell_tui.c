@@ -875,48 +875,40 @@ void shell_tui_run(shell_readline_fn fn) {
             st->input_len = 0;
             st->input_cursor = 0;
 
-            /* Ejecutar en hijo con stdout/stderr en pipe */
-            int pipefd[2];
-            pipe(pipefd);
-            pid_t child = fork();
+            /* ── Ejecutar en el PADRE con captura de salida por fd ──
+             * Los builtins MUTAN el VFS en memoria (bitmaps, superbloque):
+             * si corrieran en un hijo, el siguiente flush del padre pisaría
+             * sus cambios (bug real: mkdir de Hugo quedó huérfano).
+             * Los externos son binarios independientes: fork normal, y el
+             * core re-monta el VFS al terminar (g_disk_path). */
+            char cap_file[64];
+            snprintf(cap_file, sizeof(cap_file), "/tmp/.zeros_tui_cap_%d", (int)getpid());
+            unlink(cap_file);
 
-            if (child == 0) {
-                /* Hijo: redirigir stdout+stderr al pipe y ejecutar */
-                close(pipefd[0]);
-                dup2(pipefd[1], STDOUT_FILENO);
-                dup2(pipefd[1], STDERR_FILENO);
-                close(pipefd[1]);
+            fflush(stdout); fflush(stderr);
+            int saved_out = dup(1), saved_err = dup(2);
+            int capfd = open(cap_file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (capfd < 0) { perror("zeros: captura"); continue; }
+            dup2(capfd, STDOUT_FILENO);
+            dup2(capfd, STDERR_FILENO);
+            close(capfd);
 
-                extern int shell_parse(char *input, char *argv[]);
-                extern int shell_run_builtin(char **argv);
-                extern void shell_run_external(char **argv);
+            shell_execute_line(cmd_buf);
 
-                char *argv[SHELL_MAX_ARGS];
-                int argc = shell_parse(cmd_buf, argv);
-                if (argc > 0) {
-                    if (!shell_run_builtin(argv))
-                        shell_run_external(argv);
+            fflush(stdout); fflush(stderr);
+            dup2(saved_out, 1); dup2(saved_err, 2);
+            close(saved_out); close(saved_err);
+
+            FILE *cap = fopen(cap_file, "r");
+            if (cap) {
+                char cbuf[1024];
+                while (fgets(cbuf, sizeof(cbuf), cap)) {
+                    cbuf[strcspn(cbuf, "\n")] = '\0';
+                    scrollback_add(st, cbuf);
                 }
-                fflush(stdout);
-                fflush(stderr);
-                _exit(0);
+                fclose(cap);
             }
-
-            /* Padre: leer output del pipe */
-            close(pipefd[1]);
-            char pbuf[4096];
-            ssize_t n;
-            while ((n = read(pipefd[0], pbuf, sizeof(pbuf) - 1)) > 0) {
-                pbuf[n] = '\0';
-                char *saveptr = NULL;
-                char *line = strtok_r(pbuf, "\n", &saveptr);
-                while (line) {
-                    scrollback_add(st, line);
-                    line = strtok_r(NULL, "\n", &saveptr);
-                }
-            }
-            close(pipefd[0]);
-            waitpid(child, NULL, 0);
+            unlink(cap_file);
 
             /* El sidebar lista el cwd: refrescar tras cada comando */
             if (st->sidebar_visible)

@@ -27,6 +27,7 @@ extern char           g_fuse_mnt[256];
 extern pid_t          g_fuse_pid;
 extern char           g_bin_dir[512];
 extern volatile pid_t g_running_pid;
+extern char           g_disk_path[512];   /* disco en modo VFS directo ("" si host) */
 
 /* Lista de built-ins conocidos (para autocompletado) */
 extern const char *g_builtins[];

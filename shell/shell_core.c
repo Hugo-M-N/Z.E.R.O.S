@@ -34,6 +34,8 @@ char           g_fuse_mnt[256] = "";
 pid_t          g_fuse_pid = -1;
 char           g_bin_dir[512]  = "";
 volatile pid_t g_running_pid   = -1;
+char           g_disk_path[512] = "";
+static int     g_external_ran  = 0;   /* un externo tocó el disco */
 
 const char *g_builtins[] = {
     "cd", "exit", "help", "shutdown", "clear", "pwd",
@@ -335,6 +337,19 @@ void shell_execute_line(char *line_in) {
         if (i > 0 && prev_file[0]) unlink(prev_file);
         if (i < nseg - 1) strncpy(prev_file, cur_file, sizeof(prev_file) - 1);
     }
+
+    /* Un binario externo modificó el disco: recargar el estado del VFS
+     * (bitmaps/superbloque en memoria eran una copia que el siguiente
+     * flush habría pisado). Se conserva el cwd. */
+    if (g_external_ran && !g_vfs->is_host && g_disk_path[0]) {
+        char cwd[512];
+        strncpy(cwd, vfs_pwd(g_vfs), sizeof(cwd) - 1);
+        cwd[sizeof(cwd) - 1] = '\0';
+        vfs_destroy(g_vfs);
+        g_vfs = vfs_open_zeros(g_disk_path);
+        if (g_vfs) vfs_cd(g_vfs, cwd);
+        g_external_ran = 0;
+    }
 }
 
 /* Ejecuta el fichero de arranque de la shell (rc):
@@ -454,6 +469,7 @@ void shell_sigint_handler(int sig) {
  * ══════════════════════════════════════════════════════════ */
 
 void shell_run_external(char **args) {
+    g_external_ran = 1;   /* un binario tocó el disco: el estado en memoria queda rancio */
     pid_t pid = fork();
     if (pid < 0) { perror("zeros: fork"); return; }
     if (pid == 0) {

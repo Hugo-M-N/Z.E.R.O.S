@@ -49,6 +49,14 @@ has "T6: F2 no rompe la shell" "despues-f2" "$O"
 O=$(tui "help\n" "\x1b[5~")
 has "T7: indicador de scroll visible" "↑" "$O"
 
+# T8 — PERSISTENCIA: lo creado en la TUI debe sobrevivir a la sesión
+# (bug real: los builtins corrían en un hijo y el flush del padre pisaba
+#  sus cambios — un mkdir quedó huérfano)
+./fs/zeros_format /tmp/zeros-tui-persist.img 2M > /dev/null
+echo "mkdir /marca-tui\ntouch /marca-tui/prueba.txt\n" | timeout 22 script -qec "$S /tmp/zeros-tui-persist.img" /dev/null > /dev/null 2>&1
+O=$(printf 'ls /\nexit\n' | env ZEROS_NO_FUSE=1 "$PWD/shell/zeros" /tmp/zeros-tui-persist.img 2>&1)
+has "T8: mkdir de la TUI persiste en el disco" "marca-tui" "$O"
+
 echo
 echo ">>> $PASS pasan, $FAILS fallan"
 exit $([ $FAILS -eq 0 ] && echo 0 || echo 1)

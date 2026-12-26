@@ -58,6 +58,7 @@ int main(int argc, char *argv[]) {
         tui_mode = 1;
 
     if (disk_path) {
+        strncpy(g_disk_path, disk_path, sizeof(g_disk_path) - 1);
         g_vfs = vfs_open_zeros(disk_path);
         if (!g_vfs) return 1;
 
