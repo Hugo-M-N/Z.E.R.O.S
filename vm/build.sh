@@ -240,7 +240,7 @@ echo "==> Creando symlinks de BusyBox..."
 for tool in sh ash make find grep sed awk cut sort uniq \
             head tail wc diff cp mv ln chmod echo printf \
             sleep true false test uname dmesg loadkmap \
-            ifconfig route ping wget fbset stty ls clear; do
+            ifconfig route ping wget fbset stty ls clear lsmod modprobe insmod; do
     if "$BUSYBOX_BIN" --list 2>/dev/null | grep -qx "$tool"; then
         ln -sf /bin/busybox "$INITRAMFS/bin/$tool"
     fi
@@ -270,6 +270,20 @@ for name in scsi_mod libata libahci ahci ata_piix sd_mod virtio virtio_blk e1000
         *)        cp "$found" "$INITRAMFS/lib/modules/${name}.ko" ;;
     esac
     echo "    $name ($(du -sh "$INITRAMFS/lib/modules/${name}.ko" | cut -f1))"
+done
+
+echo "==> Añadiendo módulos GPU (virtio-gpu → fbcon 1024x768)..."
+KVER=$(basename /lib/modules/* | grep arch | head -1)
+GPU_SRC="/lib/modules/$KVER/kernel/drivers/gpu"
+GPU_DST="$INITRAMFS/lib/modules/gpu"
+mkdir -p "$GPU_DST"
+DMA_BUF=$(find /lib/modules/$KVER -name "virtio_dma_buf.ko.zst" 2>/dev/null | grep -v build | head -1)
+for ko in "$GPU_SRC/drm/virtio/virtio-gpu.ko.zst" "$DMA_BUF"; do
+    [ -f "$ko" ] || continue
+    base=$(basename "$ko" .zst)
+    if [ "${ko##*.}" = "zst" ]; then zstd -d -q "$ko" -o "$GPU_DST/$base" 2>/dev/null;
+    else cp "$ko" "$GPU_DST/$base"; fi
+    echo "    $base ($(du -sh "$GPU_DST/$base" | cut -f1))"
 done
 
 echo "==> Añadiendo curl (descargas HTTPS)..."

@@ -27,7 +27,9 @@ done
 KVM="-enable-kvm"
 GUI="-display gtk"
 SERIAL=""
-CONSOLE="console=tty0 quiet"
+# fbcon a 1024x768 (128 columnas x 48 filas): la sidebar es práctica,
+# el help casi cabe entero y hay espacio para diff/editor compartidos.
+CONSOLE="console=tty0 vga=0x317 quiet"
 
 for arg in "$@"; do
     case "$arg" in
@@ -49,6 +51,7 @@ done
 QEMU_ARGS=()
 QEMU_ARGS+=(-kernel "$KERNEL")
 QEMU_ARGS+=(-initrd "$INITRAMFS")
+QEMU_ARGS+=(-vga none -device virtio-gpu-pci,xres=1024,yres=768)
 QEMU_ARGS+=(-append "$CONSOLE")
 QEMU_ARGS+=(-m 256M)
 QEMU_ARGS+=(-k es)

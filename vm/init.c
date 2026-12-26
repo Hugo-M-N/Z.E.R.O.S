@@ -319,7 +319,13 @@ int main(void) {
     }
     printf("  Red: subiendo en segundo plano...\n");
 
-    /* ── Fuente 8×8 → la consola VGA pasa de 80×25 a 80×50 ── */
+    /* ── GPU virtual → framebuffer → fbcon a 1024x768 ──
+     * La consola VGA de texto (24x80, sin ops de fuente) es el cuello
+     * de botella: con virtio_gpu el fbcon toma tty0 con más filas/columnas. */
+    load_module("/lib/modules/gpu/virtio_dma_buf.ko");
+    load_module("/lib/modules/gpu/virtio-gpu.ko");
+
+    /* ── Fuente 8×8 → consola de alta densidad (128x96 con fbcon) ── */
     {
         pid_t pid = fork();
         if (pid == 0) {
